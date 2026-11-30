@@ -13,8 +13,9 @@ Sommaire
 7. [Étapes 3 et 5 — l'univers et les identifiants, expliqués](#7-étapes-3-et-5--lunivers-et-les-identifiants-expliqués)
 8. [Étape 6 — les prix quotidiens, expliqués](#8-étape-6--les-prix-quotidiens-expliqués)
 9. [Étape 7 — les facteurs Fama-French, expliqués](#9-étape-7--les-facteurs-fama-french-expliqués)
-10. [Les commandes à connaître](#10-les-commandes-à-connaître)
-11. [Questions d'entretien que tu dois savoir traiter](#11-questions-dentretien-que-tu-dois-savoir-traiter)
+10. [Étape 4 — les fondamentaux comptables, expliqués](#10-étape-4--les-fondamentaux-comptables-expliqués)
+11. [Les commandes à connaître](#11-les-commandes-à-connaître)
+12. [Questions d'entretien que tu dois savoir traiter](#12-questions-dentretien-que-tu-dois-savoir-traiter)
 9. [Glossaire](#glossaire)
 
 ---
@@ -140,7 +141,7 @@ En résumé : la SEC est la source la plus sûre juridiquement. Pour les prix, o
 | 5. Extension LLM | Signal tiré des 10-K / 8-K | Mesurer le gain *au-delà* des facteurs connus |
 | 6. Rédaction | Rapport, README | Le livrable final |
 
-On en est à la **phase 1, étapes 1, 2, 3, 5, 6 et 7 faites** sur 10 (les étapes 3 et 5 ont été fusionnées).
+On en est à la **phase 1, étapes 1 à 7 faites** sur 10 (les étapes 3 et 5 ont été fusionnées).
 
 ---
 
@@ -467,7 +468,57 @@ Deux sources indépendantes qui racontent la même histoire : c'est la meilleure
 
 ---
 
-## 10. Les commandes à connaître
+## 10. Étape 4 — les fondamentaux comptables, expliqués
+
+Fichiers : `configs/cik_successions.csv`, `configs/price_overrides.csv`, `configs/xbrl_concepts.yaml`, `src/qcs/data/fundamentals.py`, `src/qcs/data/build_fundamentals.py`.
+
+### 10.1 Stocks et flux
+Les comptes d'une entreprise contiennent deux sortes de chiffres :
+- **les stocks** (bilan) : une photo à une date. Capitaux propres, actif total, nombre d'actions… « Au 28/09/2019, Apple avait 90,5 Md$ de capitaux propres. »
+- **les flux** (compte de résultat, flux de trésorerie) : un film sur une période. Chiffre d'affaires, bénéfice… « Du 30/09/2018 au 28/09/2019, Apple a gagné 55,3 Md$. »
+
+Les **capitaux propres** (*book equity*), c'est ce qui appartient aux actionnaires une fois les dettes déduites : actif − passif. C'est le « book » de *book-to-market*.
+
+### 10.2 D'abord, les successions de CIK
+Google est devenue Alphabet en 2015 : nouvelle société mère, nouveau CIK, mais même action. Les comptes de 2014 sont sous le CIK de Google Inc, ceux de 2016 sous celui d'Alphabet. Sans traitement, on aurait perdu soit les uns, soit les autres.
+
+`configs/cik_successions.csv` liste 19 cas, chacun **vérifié sur EDGAR**. Le CIK prédécesseur doit porter le bon nom et avoir déposé ses rapports jusqu'à la date de succession. Cette date est celle du formulaire **8-K12B**, que dépose une société « successeur » quand elle reprend l'enregistrement de la précédente. La table ticker → CIK découpe chaque intervalle à cette date. Pour une requête « que savait-on en novembre 2015 », on cherche dans **l'union** des dépôts de Google Inc et d'Alphabet : le 10-K 2014 de Google Inc était public, on a le droit de l'utiliser.
+
+**Une vérification à la main a révélé une erreur invisible pour les contrôles automatiques.** Le `DD` de Yahoo avant 2017 affiche 57,22 $ au 30/12/2016. C'est le cours de **Dow Chemical** : DuPont cotait environ 73 $. Lors de la fusion DowDuPont, Yahoo a gardé l'historique de Dow sous le ticker de DuPont. Correction manuelle sourcée dans `configs/price_overrides.csv`.
+
+### 10.3 Ce que contient un fichier XBRL `companyfacts`
+Chaque chiffre est une ligne : `start`, `end` (la période), `val`, `form` (10-K, 10-Q, 10-K/A), `filed` (date de dépôt), `accn` (numéro du dépôt). Trois surprises :
+1. **Le même chiffre apparaît dans plusieurs dépôts.** Chaque rapport reprend les chiffres des années précédentes pour comparaison (les **comparatifs**). Les capitaux propres d'Apple au 28/09/2019 figurent dans 10 dépôts, de 2019 à 2022.
+2. **Les chiffres changent.** Une entreprise peut corriger ses comptes par un **amendement** (10-K/A) ou les **retraiter** dans les comparatifs suivants (correction d'erreur, changement de méthode, **reclassement** d'une activité abandonnée). Bénéfice 2008 d'Apple : 4,83 Md$ dans le 10-K d'octobre 2009, puis 6,12 Md$ dans le 10-K/A de janvier 2010.
+3. **Le champ `fy` est trompeur.** Il donne l'exercice du *dépôt*, pas celui du *chiffre* : la même valeur 2019 apparaît avec fy = 2019, 2020 et 2021. On ne s'en sert jamais. Seuls `start` et `end` disent de quelle période on parle.
+
+### 10.4 La construction point-in-time
+**Règle 1 : tout garder.** Une ligne par (entreprise, concept, période, dépôt). On ne choisit jamais une version à l'avance.
+
+**Règle 2 : la date de disponibilité.** Un chiffre est utilisable à la **séance de bourse suivant** son dépôt. Un dépôt du vendredi soir est donc utilisable le lundi. Pourquoi pas le jour même ? Beaucoup de rapports sont déposés après la clôture (17h30). Prendre toujours le lendemain est simple et **prudent** : on ne risque jamais d'utiliser un chiffre quelques heures trop tôt.
+
+**Règle 3 : la question « que savait-on le jour t ? »** (`as_of`). Pour chaque entreprise et chaque concept :
+- on ne garde que les versions disponibles au plus tard à t ;
+- on prend la **période la plus récente** (dernier bilan ; dernier exercice complet pour les flux) ;
+- dans cette période : l'étiquette la plus prioritaire, puis le **dépôt le plus récent**.
+
+Avec Apple : le 15/11/2009, le bénéfice 2009 connu est de 5,70 Md$ ; le 15/02/2010, il est de 8,24 Md$ (10-K/A du 25/01/2010). **Les deux réponses sont justes à leur date.** Utiliser 8,24 Md$ en novembre 2009 serait une fuite.
+
+**Pourquoi seulement les exercices complets pour les flux ?** Un 10-Q donne à la fois le trimestre et le cumul depuis le début de l'exercice, et le 4ᵉ trimestre n'est jamais publié seul. Mélanger ces durées est une source d'erreurs classique. On commence simple, comme Fama-French, avec l'exercice complet (350 à 380 jours, pour couvrir les exercices de 52 ou 53 semaines).
+
+### 10.5 Les étiquettes de repli
+Les entreprises n'utilisent pas toutes la même étiquette pour le même concept. Le chiffre d'affaires peut être `Revenues`, `RevenueFromContractWithCustomerExcludingAssessedTax` (la norme **ASC 606**, en vigueur depuis 2018), `SalesRevenueNet`, `SalesRevenueGoodsNet`… `configs/xbrl_concepts.yaml` donne, pour chaque concept, une liste ordonnée : on prend la première disponible.
+
+On a ajouté `SalesRevenueGoodsNet` **après mesure** : 50 entreprises n'utilisaient qu'elle avant 2018, et la couverture du chiffre d'affaires en 2015 est passée de 83 % à 92 %. Avant de l'ajouter, on a vérifié qu'aucune de ces entreprises ne déclarait *aussi* des ventes de services séparées la même année. Sinon, on aurait pris un total partiel.
+
+### 10.6 Ce que montrent les mesures
+- **2009 est vide pour les flux annuels** (5 % de couverture). Le XBRL n'est obligatoire pour les grandes entreprises que depuis mi-2009. Les features comptables ne seront donc fiables qu'à partir de 2011. Question ouverte : démarrer l'étude en 2011 ?
+- **Coût des ventes, frais généraux (SG&A) : environ 55-60 %.** C'est structurel : une banque n'a pas de « coût des marchandises vendues ».
+- **Retraitements** : 5 à 16 % des périodes ont plusieurs valeurs selon le concept, et 2 à 9 % changent de plus de 1 %. Le résultat opérationnel et les frais généraux sont les plus touchés (reclassements). C'est exactement ce que le point-in-time protège.
+
+---
+
+## 11. Les commandes à connaître
 
 Activer l'environnement (à faire à chaque nouveau terminal) :
 ```bash
@@ -501,6 +552,10 @@ Télécharger les facteurs Fama-French :
 ```bash
 python -m qcs.data.build_factors
 ```
+Construire les fondamentaux point-in-time :
+```bash
+python -m qcs.data.build_fundamentals
+```
 Essayer le client à la main :
 ```bash
 python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); print(list(c.companyfacts(320193)['facts']['us-gaap'])[:10])"
@@ -508,7 +563,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 
 ---
 
-## 11. Questions d'entretien que tu dois savoir traiter
+## 12. Questions d'entretien que tu dois savoir traiter
 
 1. **« Comment évitez-vous le look-ahead bias sur les fondamentaux ? »** On date chaque valeur par sa date de dépôt (`filed`) et non par sa fin de période, et on garde la première version publiée, pas la version révisée.
 2. **« Votre univers a-t-il un biais de survie ? »** Oui, en partie : composition historique du S&P 500, mais prix manquants pour certaines sociétés retirées. On le mesure par année dans `docs/biais.md` et on teste la sensibilité des résultats.
@@ -519,6 +574,8 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 7. **« Comment savez-vous que vos prix sont ceux de la bonne société ? »** Deux contrôles : les dates (la série doit couvrir l'intervalle d'appartenance) et la liquidité (le volume en dollars doit être plausible pour un membre du S&P 500). Le second a attrapé des cas que le premier laissait passer (GENZ).
 8. **« Comment calculez-vous l'alpha d'une stratégie ? »** On régresse ses rendements en excès sur les facteurs Fama-French (marché, taille, value, rentabilité, investissement, momentum). L'alpha est la constante : le rendement que les facteurs connus n'expliquent pas.
 9. **« Utilisez-vous le taux sans risque quotidien de French tel quel ? »** Non : il est arrondi à 0,01 % et ne prend que trois valeurs. On le recalcule à partir du taux mensuel, connu dès le début du mois, donc sans fuite.
+10. **« Comment gérez-vous les retraitements comptables ? »** On garde toutes les versions de chaque chiffre avec leur date de dépôt, et on répond à « que savait-on le jour t » avec la version la plus récente *disponible à t*. Exemple : le bénéfice 2008 d'Apple vaut 4,83 Md$ jusqu'au 25/01/2010, puis 6,12 Md$.
+11. **« Que faites-vous quand une entreprise change de structure juridique (Google → Alphabet) ? »** Une table de successions sourcée découpe la période au formulaire 8-K12B. Pour une date donnée, on cherche dans l'union des dépôts du prédécesseur et du successeur, tous publics à leur date.
 
 ---
 
@@ -530,6 +587,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Alpha** — Rendement inexpliqué par les facteurs de risque connus : la « vraie » valeur ajoutée.
 **Anomalie** — Régularité de rendement que les modèles financiers classiques n'expliquent pas (momentum, value…).
 **API** — Interface web qui renvoie des données à un programme.
+**ASC 606** — Norme comptable américaine sur la reconnaissance du chiffre d'affaires, en vigueur depuis 2018.
 **Atomique (écriture)** — Opération qui se fait entièrement ou pas du tout, jamais à moitié.
 **Backoff exponentiel** — Attendre de plus en plus longtemps entre deux tentatives (1, 2, 4, 8 s…).
 **Backtest** — Simulation d'une stratégie sur des données passées.
@@ -541,7 +599,9 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **CIK** — *Central Index Key* : identifiant permanent d'une entreprise à la SEC.
 **Composer (des rendements)** — Enchaîner des rendements en les multipliant : (1 + r₁)(1 + r₂)… − 1. Les gains se réinvestissent, d'où le produit et non la somme.
 **Corrélation** — Mesure (de −1 à 1) de la tendance de deux séries à bouger ensemble.
+**Comparatif** — Chiffre d'une année passée repris dans un rapport plus récent, pour comparaison.
 **Commit (figer un)** — Télécharger une source à une version précise (identifiée par son SHA) pour garantir la reproductibilité.
+**Capitaux propres (book equity)** — Actif − dettes : ce qui revient aux actionnaires selon les comptes.
 **Commit** — Version enregistrée du code dans git, avec un message.
 **Cross-section (coupe transversale)** — Toutes les actions à une même date.
 **Dataclass** — Classe Python qui sert à ranger des champs nommés.
@@ -550,6 +610,8 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **EDGAR** — Base publique des dépôts de la SEC.
 **Détachement (ex-date)** — Jour où l'action cote sans le droit au dividende : son cours baisse d'environ le montant versé.
 **ETF** — Fonds coté en bourse qui réplique un indice (SPY réplique le S&P 500).
+**Étiquette de repli** — Étiquette XBRL utilisée quand l'étiquette préférée est absente.
+**Exercice (fiscal)** — Période comptable de 12 mois (ou 52/53 semaines) ; ne coïncide pas toujours avec l'année civile.
 **Embargo** — Période laissée vide entre entraînement et test pour éviter les fuites.
 **Environnement virtuel** — Installation Python isolée propre à un projet.
 **Facteur** — Caractéristique commune qui explique une partie des rendements (taille, value, momentum…).
@@ -587,9 +649,12 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Refactoring** — Réorganiser le code sans changer son comportement, sous la protection des tests.
 **Rendement total** — Variation de cours + dividendes reçus, rapportée au cours de la veille.
 **Rendement en excès** — Rendement moins taux sans risque : la rémunération du risque pris.
+**Reclassement** — Changement de présentation des comptes passés (activité abandonnée, nouvelle ventilation) sans erreur d'origine.
+**Retraitement** — Modification après coup d'un chiffre déjà publié (correction d'erreur, changement de méthode, reclassement).
 **Seed** — Point de départ du générateur aléatoire.
 **Sharpe ratio** — Rendement moyen excédentaire divisé par la volatilité : le rendement par unité de risque.
 **Split** — Division d'une action en plusieurs (4:1 : une action à 500 $ devient quatre à 125 $). Neutre pour l'actionnaire.
+**Stock / flux** — Stock : mesuré à une date (bilan). Flux : mesuré sur une période (compte de résultat).
 **Shrinkage (Ledoit-Wolf)** — Technique qui « rapproche » une matrice de covariance estimée d'une cible simple pour la stabiliser.
 **Snapshot** — Photo datée de l'état d'une base de données.
 **Surapprentissage** — Modèle qui apprend le bruit des données d'entraînement.
@@ -597,6 +662,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Taux sans risque (RF)** — Rendement d'un placement sans risque de défaut ; ici, un bon du Trésor américain à 1 mois.
 **Thread-safe** — Qui fonctionne correctement même avec plusieurs fils d'exécution en parallèle.
 **Ticker** — Symbole boursier (AAPL). Il peut changer ou être réutilisé.
+**Succession de CIK** — Même action, nouvelle entité juridique déclarante (Google Inc → Alphabet).
 **Ticker réutilisé** — Ticker libéré par une société disparue puis attribué à une autre (S : Sprint → SentinelOne).
 **Volume en dollars** — Cours × nombre d'actions échangées : l'argent qui change de mains en une journée.
 **Tracking error** — Écart-type (annualisé) de la différence de rendement entre deux portefeuilles.

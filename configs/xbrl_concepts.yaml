@@ -1,0 +1,87 @@
+# Concepts comptables extraits de SEC XBRL (companyfacts).
+#
+# kind :
+#   instant  : un stock mesuré à une date (bilan : capitaux propres, actif, nombre d'actions)
+#   duration : un flux mesuré sur une période (compte de résultat, flux de trésorerie)
+# tags : étiquettes XBRL par ordre de préférence (« taxonomie:Nom »). Les entreprises
+#   n'utilisent pas toutes la même étiquette pour le même concept ; on prend la première
+#   disponible. Le choix de l'étiquette retenue est conservé dans la table longue.
+# unit : unité attendue dans companyfacts.
+
+concepts:
+  book_equity:
+    kind: instant
+    unit: USD
+    tags:
+      - us-gaap:StockholdersEquity
+      - us-gaap:StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest
+
+  total_assets:
+    kind: instant
+    unit: USD
+    tags:
+      - us-gaap:Assets
+
+  shares_outstanding:
+    kind: instant
+    unit: shares
+    tags:
+      # Mesuré à une date proche du dépôt (page de garde du rapport), pas à la fin de l'exercice.
+      - dei:EntityCommonStockSharesOutstanding
+      - us-gaap:CommonStockSharesOutstanding
+
+  revenue:
+    kind: duration
+    unit: USD
+    tags:
+      - us-gaap:Revenues
+      - us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax
+      - us-gaap:RevenueFromContractWithCustomerIncludingAssessedTax
+      - us-gaap:SalesRevenueNet
+      # Replis ajoutés après mesure (2026-11-30) : 50 entreprises n'utilisaient que
+      # SalesRevenueGoodsNet avant la norme ASC 606 (2018) ; aucune ne déclarait la même
+      # année des ventes de services séparées, donc pas de risque de total partiel.
+      - us-gaap:SalesRevenueGoodsNet
+      - us-gaap:SalesRevenueServicesNet
+
+  cost_of_revenue:
+    kind: duration
+    unit: USD
+    tags:
+      - us-gaap:CostOfRevenue
+      - us-gaap:CostOfGoodsAndServicesSold
+      - us-gaap:CostOfGoodsSold
+
+  sga:
+    kind: duration
+    unit: USD
+    tags:
+      - us-gaap:SellingGeneralAndAdministrativeExpense
+
+  interest_expense:
+    kind: duration
+    unit: USD
+    tags:
+      - us-gaap:InterestExpense
+      - us-gaap:InterestExpenseNonoperating
+      - us-gaap:InterestExpenseDebt
+
+  operating_income:
+    kind: duration
+    unit: USD
+    tags:
+      - us-gaap:OperatingIncomeLoss
+
+  net_income:
+    kind: duration
+    unit: USD
+    tags:
+      - us-gaap:NetIncomeLoss
+      - us-gaap:ProfitLoss
+
+  operating_cash_flow:
+    kind: duration
+    unit: USD
+    tags:
+      - us-gaap:NetCashProvidedByUsedInOperatingActivities
+      - us-gaap:NetCashProvidedByUsedInOperatingActivitiesContinuingOperations

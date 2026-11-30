@@ -8,8 +8,8 @@ Chaque biais est **mesuré**, pas seulement mentionné. Les chiffres sont rempli
 | Qualité des prix quotidiens | Yahoo | Jours manquants, sauts, séries d'une autre société | **Mesuré** (§4) |
 | Identification des sociétés sorties de l'indice | SEC (correspondance ticker → CIK actuelle seulement) | Part des membres résolus en CIK, par année | **Mesuré** (§1) |
 | Qualité de la liste historique S&P 500 | fja05680/sp500 | Tickers renommés après coup (non point-in-time) | Constaté, à quantifier (§2) |
-| Révisions des fondamentaux | SEC XBRL | Part des valeurs modifiées par un dépôt ultérieur (10-K/A, retraitement) | À mesurer (étape 4) |
-| Couverture XBRL | SEC XBRL | Part des entreprises sans tag clé, par année (attendue faible avant 2011) | À mesurer (étape 4) |
+| Révisions des fondamentaux | SEC XBRL | Part des valeurs modifiées par un dépôt ultérieur (10-K/A, retraitement) | **Mesuré** (§6) |
+| Couverture XBRL | SEC XBRL | Part des entreprises sans tag clé, par année (attendue faible avant 2011) | **Mesuré** (§6) |
 | Révisions et arrondis des facteurs Fama-French | Kenneth French Data Library | Version CRSP figée, arrondi du taux sans risque | **Mesuré** (§5) |
 | Snapshot des API SEC | SEC | Date de téléchargement conservée dans le cache (`data/raw/sec/<date>/`) | En place (étape 2) |
 
@@ -108,3 +108,43 @@ Fichiers : 5 facteurs (2x3) et momentum, quotidiens et mensuels, **version CRSP 
 - **Arrondi du taux sans risque quotidien.** Le RF quotidien publié est arrondi à 0,01 % : sur 2009-2025, il ne prend que trois valeurs (0,00 %, 0,01 %, 0,02 %). Composé sur un mois, il s'écarte du RF mensuel publié jusqu'à 0,10 point, soit +22 % d'erreur relative en 2019 et −100 % en 2010-2015 (taux presque nul arrondi à zéro). **Correction** : `rf_precise` = RF mensuel réparti uniformément sur les séances du mois. Il compose exactement vers le chiffre mensuel (écart < 1e-14).
 - **Cohérence quotidien → mensuel** (rendement total du marché) : écart moyen de 0,03 point par mois, maximum 0,13 point. C'est l'effet des arrondis des valeurs quotidiennes, pas une incohérence.
 - **Recoupement indépendant avec SPY** (Yahoo) sur 4 276 séances communes : corrélation **0,995**, écart moyen −0,29 % par an, tracking error 1,9 % par an. L'écart s'explique par les frais de l'ETF (≈ 0,09 %/an) et par la différence d'univers (S&P 500 contre toutes les actions américaines). Aucune séance des facteurs ne manque dans SPY.
+
+## 6. Fondamentaux SEC XBRL (téléchargement du 2026-11-30)
+
+604 CIK (membres résolus et prédécesseurs des successions), tous avec des données XBRL. 1 200 020 lignes après filtrage sur les rapports périodiques (10-K, 10-Q et amendements). Toutes les versions de chaque chiffre sont conservées.
+
+**Date de disponibilité** = séance suivant le dépôt : 1 jour dans 75 % des cas, 3 jours pour un dépôt du vendredi, jusqu'à 5 jours autour des jours fériés.
+
+**Couverture** : part des membres résolus en CIK ayant une valeur de moins de 18 mois, connue au dernier snapshot de l'année.
+
+| Année | Capitaux propres | Actif | Nb d'actions | Chiffre d'affaires | Coût des ventes | SG&A | Intérêts | Résultat opérationnel | Bénéfice net | Flux opérationnel |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2009 | 79 % | 79 % | 81 % | 5 % | 4 % | 3 % | 3 % | 4 % | 8 % | 5 % |
+| 2010 | 97 % | 98 % | 96 % | 72 % | 45 % | 42 % | 53 % | 53 % | 79 % | 80 % |
+| 2011 | 100 % | 100 % | 94 % | 88 % | 56 % | 54 % | 78 % | 65 % | 97 % | 97 % |
+| 2015 | 100 % | 100 % | 94 % | 92 % | 57 % | 56 % | 82 % | 74 % | 97 % | 99 % |
+| 2020 | 100 % | 100 % | 94 % | 97 % | 63 % | 57 % | 79 % | 77 % | 98 % | 99 % |
+| 2025 | 100 % | 100 % | 93 % | 97 % | 59 % | 55 % | 72 % | 77 % | 99 % | 99 % |
+
+**Lecture.**
+- **2009 est inutilisable pour les flux annuels.** Le XBRL est obligatoire pour les grandes entreprises depuis les périodes closes après le 15 juin 2009 : les premiers 10-K en XBRL datent de début 2010. Les bilans (10-Q fin 2009) sont déjà là. Conséquence : les features qui demandent un exercice complet (rentabilité, accruals, investissement) ne sont fiables qu'**à partir de 2011**. Il faudra soit démarrer l'étude en 2011, soit accepter ces features manquantes en 2010.
+- **Coût des ventes et SG&A (≈ 55-60 %)** : structurel. Les banques, assurances, REIT et services publics n'ont pas ces postes. La rentabilité opérationnelle de Fama-French n'exige que le chiffre d'affaires et au moins un poste de coûts.
+- **Chiffre d'affaires avant 2019** : 50 entreprises n'utilisaient que `SalesRevenueGoodsNet` avant la norme ASC 606 (2018). L'étiquette a été ajoutée en repli (couverture 2015 : 83 % → 92 %). Vérification : aucune ne déclarait la même année des ventes de services séparées, donc pas de total partiel.
+- **Nombre d'actions (≈ 94 %)** : il manque surtout pour des sociétés à plusieurs classes d'actions (le nombre `dei` est alors ventilé par classe, une dimension que companyfacts ne fournit pas). À traiter au calcul de la taille.
+
+**Retraitements** : parmi les périodes déclarées dans plusieurs dépôts, part dont la valeur a changé (même étiquette).
+
+| Concept | Périodes | Valeur modifiée | Modifiée de > 1 % | Changement médian si modifiée |
+|---|---|---|---|---|
+| Capitaux propres | 60 508 | 5,3 % | 2,0 % | 0,4 % |
+| Actif total | 37 929 | 5,7 % | 1,1 % | 0,2 % |
+| Nombre d'actions | 56 403 | 1,5 % | 0,7 % | 0,3 % |
+| Chiffre d'affaires | 84 757 | 10,3 % | 6,0 % | 2,0 % |
+| Coût des ventes | 41 096 | 11,5 % | 5,9 % | 1,1 % |
+| SG&A | 33 862 | 15,6 % | 9,5 % | 1,8 % |
+| Charges d'intérêts | 49 138 | 6,5 % | 3,9 % | 1,9 % |
+| Résultat opérationnel | 49 361 | 13,7 % | 9,0 % | 2,5 % |
+| Bénéfice net | 98 145 | 6,9 % | 3,6 % | 1,1 % |
+| Flux opérationnel | 45 891 | 10,3 % | 6,1 % | 1,8 % |
+
+**Lecture.** Les postes du compte de résultat sont les plus révisés : 9 % des résultats opérationnels changent de plus de 1 %. Il s'agit surtout de **reclassements** (activités abandonnées, changements de présentation) repris dans les comparatifs des années suivantes, plus rarement de corrections d'erreurs. Une base « dernière valeur » remplacerait silencieusement les chiffres d'époque par ces versions ultérieures : c'est la fuite que la construction point-in-time évite.

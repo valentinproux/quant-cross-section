@@ -126,3 +126,24 @@ Les essais de modèles y sont aussi consignés (registre anti-surapprentissage).
 **Leçon** : vérifier un cas à la main contre un chiffre connu (le cours de clôture d'une date précise) a révélé une erreur qu'aucun contrôle automatique ne pouvait détecter.
 
 **Prochaine étape** : fondamentaux XBRL (partie B).
+
+## 2026-11-30 — Phase 1, étape 4 (partie B) : fondamentaux XBRL
+
+**Fait**
+- `configs/xbrl_concepts.yaml` : 10 concepts (bilan et flux), avec leurs étiquettes de repli par ordre de préférence.
+- `qcs.data.fundamentals` : table longue de toutes les versions de chaque chiffre, date de disponibilité = séance suivant le dépôt, requête `as_of` (période la plus récente, version la plus récente disponible, étiquette la plus prioritaire), union des CIK d'une succession, mesure des retraitements.
+- `python -m qcs.data.build_fundamentals` : 604 CIK, 1,2 M lignes, 200 Mo de cache SEC (≈ 20 min au premier lancement).
+- 10 nouveaux tests (75 au total), dont le cas Apple 2008 (avant/après le 10-K/A) et le dépôt du vendredi soir.
+
+**Constats** (détails dans `docs/biais.md` §6)
+- Flux annuels quasi absents en 2009 (XBRL obligatoire seulement depuis mi-2009) : les features comptables ne sont fiables qu'à partir de 2011.
+- 5 à 16 % des périodes sont révisées selon le concept, 2 à 9 % de plus de 1 %.
+- Repli `SalesRevenueGoodsNet` ajouté après mesure : couverture du chiffre d'affaires 2015 de 83 % à 92 %.
+
+**Décisions**
+- Flux en exercices complets uniquement (version 1), comme Fama-French. Les flux trimestriels glissants viendront plus tard si besoin.
+- Le champ `fy` de la SEC n'est jamais utilisé (il désigne l'exercice du dépôt).
+
+**Question ouverte** : démarrer l'étude en 2011 plutôt qu'en 2010 ? À trancher avant la phase 2.
+
+**Prochaine étape** : assemblage des panels quotidien et mensuel (étape 8).
