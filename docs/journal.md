@@ -512,3 +512,37 @@ Aucune statistique de volatilité n'a encore été calculée sur nos données (h
 - **Leçon données** : un signal de qualité repéré en phase 1 (cours figés d'AMCR) et non exclu a fini par dominer un résultat de phase 3. Un filtre de qualité (exclure les séries avec plus de N séances figées) sera pré-inscrit en 3B.
 
 **Prochaine étape** : 3B (LightGBM, LSTM, transformer), avec pour benchmark principal **HAR-log groupé avec correction de Duan**. Ce choix est fondé sur 3A et annoncé comme tel. PyTorch est à installer.
+
+## 2026-11-30 — Phase 3B : PRÉ-INSCRIPTION (commitée seule, avant tout code ML/DL)
+
+**Ce que je connais déjà** : les résultats de 3A (benchmarks). Le benchmark principal de 3B en découle et est annoncé comme tel : **HAR-log groupé avec correction de Duan**. Rien n'a encore été calculé avec LightGBM, LSTM ou transformer sur la volatilité.
+
+**Protocole figé**
+- **Filtre de qualité (nouveau, motivé par 3A)** : on exclut une origine (t, action) si plus de 20 % des rendements des 63 séances jusqu'à t sont exactement nuls (cours figés). Le filtre n'utilise que le passé. Résultats principaux sur l'échantillon filtré ; résultats non filtrés en annexe. Les benchmarks de 3A sont ré-évalués sur le même échantillon filtré.
+- **Cibles et horizons** : log RV_h, h ∈ {1, 5, 22} (définitions de 3A). Retour en variance par la correction de Duan, estimée sur les résidus d'entraînement, pour tous les modèles.
+- **Variables** (toutes connues à la clôture de t) :
+  - HAR : log r²_t, log RV_w, log RV_m ;
+  - Garman-Klass : log GK_t, log moyenne GK 5 j, log moyenne GK 22 j ;
+  - rendements : r_t, rendement cumulé 5 j et 22 j, partie négative de r_t (levier) ;
+  - liquidité : log du volume en dollars du jour rapporté à sa moyenne des 63 séances ;
+  - marché : log r²_t, log RV_w et log RV_m de SPY, r_t de SPY ;
+  - **VIX** (Yahoo, `^VIX`) : log du niveau à la clôture de t, variation sur 5 séances ;
+  - taille : log de la capitalisation à la dernière fin de mois ≤ t (panel mensuel) ;
+  - calendrier comptable : nombre de séances depuis le dernier dépôt 10-K / 10-Q *disponible* (date de disponibilité de la phase 1).
+- **Walk-forward** : un modèle par année de test (2013 → 2025), données d'entraînement jusqu'au 31/12 de Y−1 moins h séances (embargo = h, comme en 3A). Validation interne : les 2 dernières années de la fenêtre, séparées de l'apprentissage par h séances (purge).
+- **Modèles**
+  - **LightGBM global** (toutes actions ensemble), un modèle par horizon : learning_rate 0,05, num_leaves 31, min_child_samples 1 000, feature_fraction 0,8, bagging 0,8, jusqu'à 2 000 arbres, **arrêt précoce** (100 itérations) sur la MSE de log RV en validation. Le modèle arrêté est utilisé tel quel (pas de ré-estimation). Graine 42, déterministe.
+  - **LSTM global** : séquences des 66 dernières séances de 6 variables quotidiennes (log r², log GK, r, partie négative de r, log volume relatif, log r² de SPY), plus la taille et le VIX en variables statiques ; 1 couche, 64 unités cachées, dropout 0,1 ; **une tête de sortie à 3 horizons** (un seul modèle par année) ; perte = MSE sur log RV (moyenne des 3 horizons) ; Adam, lr 1e-3, lots de 1 024, au plus 10 époques, arrêt précoce (patience 2) sur la validation ; 200 000 séquences d'entraînement tirées au hasard (graine fixée) dans la fenêtre ; CPU, algorithmes déterministes.
+  - **Transformer temporel** : mêmes entrées et même régime d'entraînement ; encodeur à 2 couches, d_model 32, 2 têtes, encodage de position appris, moyenne sur le temps, tête à 3 horizons.
+  - **Règle de calendrier, fixée avant tout résultat** : si un essai à blanc (une année, sans évaluation sur le test) montre que LSTM + transformer dépasseraient 3 h de calcul au total, ils sont ré-entraînés tous les 2 ans au lieu de chaque année.
+  - **Combinaison** : moyenne des prévisions en log de HAR groupé, LightGBM et LSTM, puis correction de Duan (sur les résidus de validation de la combinaison).
+- **Évaluation** : QLIKE (principale) et MSE ; Diebold-Mariano contre HAR groupé Duan (Newey-West, h + 5 retards) ; QLIKE médiane par (action, année) et nombre d'échecs (QLIKE > 3) ; ventilation par tercile de taille et par régime (stress : volatilité 22 j de SPY > 25 %) ; importances de LightGBM (gain).
+
+**Attentes 3B**
+1. **LightGBM bat HAR groupé Duan** en QLIKE à tous les horizons : gain de 2 à 5 % à h = 1 et 5 (DM significatif), de 1 à 3 % à h = 22.
+2. Les gains sont **plus grands pour les petites capitalisations et en période de stress**.
+3. **LSTM ≈ LightGBM** (écart de QLIKE < 2 %), pas significativement meilleur ; **transformer ≤ LSTM**.
+4. Variables les plus importantes pour LightGBM : log RV_m, les moyennes Garman-Klass, la volatilité du marché. Le VIX et la proximité d'un dépôt comptable comptent surtout à h = 1 et 5.
+5. Le filtre de cours figés ramène les échecs de GARCH sous 5 couples (action, année) par horizon, sans changer le classement HAR / ML.
+6. **La combinaison est le meilleur modèle**, d'au moins 1 % de QLIKE sur le meilleur modèle seul, à tous les horizons.
+7. **Ordre de grandeur** : tous les gains sur HAR restent < 10 % de QLIKE. HAR capte l'essentiel de la prévisibilité.
