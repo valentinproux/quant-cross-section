@@ -268,3 +268,30 @@ Aucun rendement de stratégie n'a encore été calculé sur nos données. Ces at
 - La faible corrélation de la rentabilité (0,37) révèle une différence de définition notable avec French. **À investiguer** avant de s'appuyer sur ce signal.
 
 **Prochaine étape** : sous-étape B (walk-forward, composite, ridge, LightGBM). Prérequis : `brew install libomp` pour LightGBM.
+
+## 2026-11-30 — Phase 2B : PRÉ-INSCRIPTION (commitée seule, avant tout code et tout calcul)
+
+**Limite assumée de cette pré-inscription.** Elle n'est pas « à l'aveugle » : les résultats de la phase 2A (signaux pris un par un, 2011-2025) recouvrent la période de test de 2B, et je les connais. Les attentes ci-dessous en tiennent compte. En contrepartie, **rien de ce qui a été fixé avant 2A n'est modifié** : mêmes 8 features, mêmes signes de la littérature, mêmes définitions. On n'ajoute ni ne retire aucune feature au vu de 2A. Les modèles, eux, n'apprennent que sur leur fenêtre d'entraînement.
+
+**Protocole figé**
+- Entrées : les 8 rangs transversaux signés et leurs 8 indicateurs de valeur manquante (16 colonnes).
+- Cible d'entraînement : `target_rank` centré dans [−0,5 ; +0,5].
+- Walk-forward : un modèle par année de test Y (2013 → 2025), entraîné sur les dates de formation de décembre 2009 à **octobre Y−1**. La cible de novembre Y−1 n'est connue qu'à fin décembre ; on ajoute un mois d'embargo. Fenêtre d'entraînement croissante.
+- Choix des hyperparamètres : uniquement dans la fenêtre d'entraînement. Les 24 derniers mois servent de validation (1 mois d'écart avec la sous-fenêtre d'apprentissage), et on retient la configuration de meilleur IC de rang moyen. On ré-entraîne ensuite sur toute la fenêtre.
+- Modèles :
+  - **M0 composite** : moyenne des 8 rangs signés, sans apprentissage ;
+  - **M1 ridge** : pénalité α ∈ {1, 10, 100, 1 000, 10 000} ;
+  - **M2 LightGBM** : régression, 4 configurations fixées à l'avance (num_leaves ∈ {7, 15} × n_estimators ∈ {200, 500}), learning_rate 0,02, min_child_samples 200, subsample 0,8, colsample_bytree 0,8, reg_lambda 1, graine 42, déterministe.
+- Évaluation : formations de 2013-01 à 2025-11 (155 mois). IC de rang de la prédiction, long-short décile 10 − décile 1 en pondération égale et par capitalisation, coûts 0/10/20/30 pb, exécution décalée d'une séance, alpha FF5 + momentum, Sharpe dégonflé.
+- Essais inscrits : 3 modèles × 2 pondérations = **6 essais** (22 au total au registre). La sélection d'hyperparamètres dans la fenêtre d'entraînement fait partie de la procédure d'un essai : elle ne consomme pas la période de test.
+- Référence (pas un essai) : le signal rentabilité seul, sur la même fenêtre 2013-2025. Il a été repéré *après coup* en 2A ; le comparer aux modèles est informatif, mais le choisir maintenant serait du snooping.
+- Toute modification du protocole après résultats = nouvel essai, nouvel identifiant, inscrit au registre.
+
+**Attentes**
+1. **Composite** : faible (IC ≈ 0,005), car la plupart de ses composantes sont nulles ou négatives sur la période.
+2. **Ridge** : meilleur que le composite (IC 0,01-0,02). Il devrait apprendre à surpondérer la rentabilité, mais tardivement : sur 2010-2012, l'historique est court et 2010 est à moitié vide.
+3. **Ridge contre rentabilité seule** : moins bon en Sharpe net (le modèle dilue le seul signal fort avec du bruit).
+4. **LightGBM** : pas meilleur que ridge (≈ 400 actions par mois, rapport signal/bruit très faible : les interactions non linéaires ont peu de chances d'être apprises de façon fiable), avec une rotation plus élevée.
+5. **Coefficient de ridge sur la rentabilité** : positif et le plus grand des 8 à partir de 2018.
+6. **Aucun modèle** n'atteint un Sharpe dégonflé > 0,95.
+7. **Rotation** des portefeuilles de modèles : entre 0,5 et 1,0 par mois (entre la rentabilité, lente, et le momentum, rapide).
