@@ -448,3 +448,67 @@ Aucune statistique de volatilité n'a encore été calculée sur nos données (h
 7. **Tous les modèles battent la référence naïve** à h = 1 et h = 5 ; à h = 22, l'écart avec la naïve est faible (< 5 % de QLIKE).
 8. **Régimes** : pertes 2 à 5 fois plus fortes en stress ; classement des modèles stable entre régimes.
 9. **MSE** : dominée par quelques journées extrêmes (le 1 % des pires observations fait plus de 30 % de la MSE totale), d'où un classement moins stable qu'en QLIKE.
+
+## 2026-11-30 — Phase 3A : résultats (confrontés à la pré-inscription du commit aa41a22) et AMENDEMENTS
+
+**Fait**
+- `qcs.volatility.measures` : variance réalisée future, variables HAR passées, Garman-Klass.
+- `qcs.volatility.analysis` : ADF, KPSS, ACF, mémoire longue, effet de levier.
+- `qcs.volatility.models` : HAR-log (par action, groupé), GARCH(1,1), GJR-GARCH(1,1) (estimation unique pour les 3 horizons, en parallèle), naïf.
+- `qcs.volatility.evaluate` : QLIKE, MSE, Diebold-Mariano (Newey-West, h + 5 retards).
+- Test de troncature GARCH : la prévision à t ne change pas si l'on supprime les rendements postérieurs.
+- 1 372 494 couples (séance, action) évalués (2013-2025), 548 actions analysées, 11 258 estimations GARCH.
+- 9 nouveaux tests (129 au total).
+
+**Précision d'implémentation (non prévue, sans effet sur le fond)** : variances planchées à 1e-8 avant logarithme et dans la QLIKE (un rendement nul donnerait log 0).
+
+**Analyse préalable** (médianes sur 548 actions ; SPY entre parenthèses)
+- ADF : racine unitaire rejetée pour 99,8 % des actions ; KPSS : stationnarité rejetée pour 80 %.
+- ACF de log RV_1 : 0,10 (lag 1), 0,077 (5), 0,054 (22), 0,029 (66) ; SPY : 0,12 / 0,14 / 0,062 / 0,054.
+- Mémoire longue : d ≈ 0,33 (SPY 0,31), décroissance hyperbolique.
+- Effet de levier : corr(r_t, log RV_5) = −0,058 (SPY −0,153).
+
+**Pertes moyennes, protocole pré-inscrit** (échantillon commun, ~1,36 M observations par horizon)
+
+| Modèle | QLIKE h=1 | h=5 | h=22 | DM contre HAR par action (t, QLIKE) h=1 / 5 / 22 |
+|---|---|---|---|---|
+| Naïf (RV 22 j) | 1,799 | 0,694 | 0,516 | −13,5 / +8,3 / +6,8 |
+| HAR-log par action | 2,061 | 0,583 | 0,360 | — |
+| HAR-log groupé | 2,079 | 0,580 | 0,352 | +8,1 / −0,2 / −0,3 |
+| GARCH(1,1) | 3,570 | 2,674 | 2,494 | +3,1 / +3,4 / +2,3 |
+| GJR-GARCH(1,1) | 1,781 | 0,683 | 0,572 | −11,9 / +3,6 / +3,2 |
+
+(DM : t < 0 → le modèle bat HAR par action ; t > 0 → il fait pire.)
+
+**AMENDEMENT n° 1 (post-hoc, 2026-11-30) : correction de Duan pour HAR-log.** La correction de Jensen pré-inscrite, exp(μ + s²/2), suppose des erreurs normales. À h = 1, log r² suit une loi log-χ² (variance ≈ 4,9) : la correction surestime la variance d'un facteur ≈ 3 (vérifié par un test). C'est une **erreur de conception de ma pré-inscription**. Variante ajoutée, étiquetée post-hoc : correction de Duan (moyenne empirique de exp(résidus)). Résultats : HAR par action Duan 1,695 / 0,578 / 0,358 ; HAR groupé Duan 1,697 / 0,579 / 0,351. À h = 1, c'est le meilleur modèle (DM contre la version pré-inscrite : t = −24). Aux horizons 5 et 22, la correction ne change presque rien (les erreurs y sont proches de la normale).
+
+**AMENDEMENT n° 2 (post-hoc) : mesures robustes.** La QLIKE moyenne de GARCH(1,1) est dominée par 17 couples (action, année) sur 5 549, qui font 86 % de sa perte totale. Le pire est Amcor (AMCR) en 2019 : cours figés (jusqu'à 80 séances identiques, signalés dès la phase 1 et non exclus), rendements nuls, variance GARCH effondrée, prévision ≈ 0, QLIKE 19 686. Mesures ajoutées : QLIKE médiane par (action, année), nombre d'« échecs » (QLIKE moyenne > 3) et moyenne hors échecs.
+
+| Modèle | QLIKE médiane par (action, année) h=1 / 5 / 22 | Échecs h=1 / 5 / 22 | Moyenne hors échecs h=1 / 5 / 22 |
+|---|---|---|---|
+| Naïf | 1,698 / 0,584 / 0,339 | 125 / 30 / 60 | 1,756 / 0,678 / 0,478 |
+| HAR par action | 2,039 / 0,503 / 0,233 | 27 / 19 / 40 | 2,053 / 0,570 / 0,331 |
+| HAR par action Duan | 1,628 / 0,505 / 0,239 | 45 / 16 / 37 | 1,677 / 0,568 / 0,331 |
+| GARCH(1,1) | 1,619 / 0,493 / 0,227 | 50 / 16 / 50 | 1,667 / 0,561 / 0,337 |
+| GJR-GARCH | **1,612 / 0,487 / 0,224** | 47 / 15 / 56 | **1,662 / 0,555 / 0,330** |
+
+**Robustesse, cible Garman-Klass** (QLIKE ; mesure moins bruitée) : HAR par action Duan 0,430 / 0,283 / 0,253, naïf 0,444 / 0,300 / 0,283, GJR 0,531 / 0,406 / 0,492, GARCH ≈ 2,0 partout. Le classement des HAR est confirmé.
+
+**Confrontation aux attentes**
+1. Stationnarité (ADF > 90 %, KPSS majoritaire) : ✅ (99,8 % ; 80 %).
+2. ACF > 0,3 au lag 22 et > 0,15 au lag 66 : ❌ (0,054 et 0,029). Décroissance hyperbolique (mémoire longue) : ✅ (d ≈ 0,33). L'ACF est écrasée par le bruit de la mesure : log r² d'un seul jour est dominé par le bruit log-χ². C'est la mesure qui est bruitée, pas la persistance qui manque.
+3. Effet de levier négatif, plus fort pour SPY : ✅ pour le sens (−0,15 contre −0,06), ❌ pour l'ampleur (attendu −0,3 et −0,1).
+4. HAR bat GARCH(1,1) à 5 et 22 jours (DM significatif) : ✅ (t = 3,4 et 2,3), **mais** uniquement en moyenne, à cause des échecs de GARCH ; en médiane, GARCH et GJR font mieux que HAR.
+5. GJR bat GARCH à 1 jour : ✅.
+6. HAR groupé ≈ HAR par action (< 2 %) : ✅ (0,9 % / 0,5 % / 2,1 %).
+7. Tous les modèles battent le naïf à 1 et 5 jours, écart faible à 22 jours : ❌. À 1 jour, le naïf bat HAR (pré-inscrit) et GARCH ; à 22 jours, HAR fait 32 % mieux que le naïf.
+8. Pertes 2 à 5 fois plus fortes en stress : ❌. Attente mal posée : la QLIKE est une perte *relative* (RV/F), qui ne grossit pas avec le niveau de volatilité. Classement globalement stable ; HAR par action se dégrade en stress à 5 et 22 jours (0,78 contre 0,59 pour HAR groupé).
+9. MSE concentrée (le 1 % des pires > 30 %) : ✅ (71 % à 100 %).
+
+**Lecture**
+- **À 5 et 22 jours, HAR gagne en moyenne grâce à sa robustesse, pas à sa précision.** Dans le cas typique, GJR-GARCH est légèrement meilleur ; mais les modèles GARCH échouent parfois de façon catastrophique (cours figés, petites capitalisations), alors que HAR, une simple régression sur des moyennes, ne s'effondre jamais.
+- **La version groupée de HAR vaut la version par action**, et résiste mieux en période de stress : estimer sur toutes les actions ensemble stabilise les coefficients.
+- **Deux erreurs de ma part, documentées** : la correction de Jensen (corrigée par Duan, en amendement) et une attente mal posée sur les régimes (n° 8).
+- **Leçon données** : un signal de qualité repéré en phase 1 (cours figés d'AMCR) et non exclu a fini par dominer un résultat de phase 3. Un filtre de qualité (exclure les séries avec plus de N séances figées) sera pré-inscrit en 3B.
+
+**Prochaine étape** : 3B (LightGBM, LSTM, transformer), avec pour benchmark principal **HAR-log groupé avec correction de Duan**. Ce choix est fondé sur 3A et annoncé comme tel. PyTorch est à installer.

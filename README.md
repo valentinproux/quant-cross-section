@@ -54,6 +54,13 @@ profitability predicts returns net of costs, and it is not significant after cor
 the 55 registered trials (deflated Sharpe ≤ 0.84); ML models add nothing; optimization
 neutralizes losing strategies without creating performance.
 
+**Phase 3A (volatility benchmarks, 548 stocks, 2013-2025)** — realized-variance targets at
+1, 5 and 22 days, QLIKE and Diebold-Mariano tests. Log-volatility is mean-reverting with long
+memory (d ≈ 0.33). HAR wins on average at 5 and 22 days, but GJR-GARCH is slightly better in
+the median stock-year: GARCH models occasionally fail badly (stale prices, small caps) while
+HAR never does. Two documented post-hoc amendments: the pre-registered Jensen correction was
+wrong for log-χ² errors at 1 day (fixed with Duan's smearing), and robust (median) losses.
+
 **Main data limitation**: survivorship. Free sources have no prices for delisted firms:
 37% of index members lack usable prices at end-2009, 3% at end-2025. Measured by year and
 to be quantified against full-universe academic portfolios in phase 2.

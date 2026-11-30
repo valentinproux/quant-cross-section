@@ -19,8 +19,9 @@ Sommaire
 13. [Phase 2A — mesurer une stratégie, expliqué](#13-phase-2a--mesurer-une-stratégie-expliqué)
 14. [Phase 2B — les modèles en walk-forward, expliqué](#14-phase-2b--les-modèles-en-walk-forward-expliqué)
 15. [Phase 2C — le portefeuille optimisé, expliqué](#15-phase-2c--le-portefeuille-optimisé-expliqué)
-16. [Les commandes à connaître](#16-les-commandes-à-connaître)
-17. [Questions d'entretien que tu dois savoir traiter](#17-questions-dentretien-que-tu-dois-savoir-traiter)
+16. [Phase 3A — prévoir la volatilité : mesures et modèles de référence](#16-phase-3a--prévoir-la-volatilité--mesures-et-modèles-de-référence)
+17. [Les commandes à connaître](#17-les-commandes-à-connaître)
+18. [Questions d'entretien que tu dois savoir traiter](#18-questions-dentretien-que-tu-dois-savoir-traiter)
 9. [Glossaire](#glossaire)
 
 ---
@@ -729,7 +730,54 @@ Sur le S&P 500 2013-2025 avec des données gratuites : (1) seule la rentabilité
 
 ---
 
-## 16. Les commandes à connaître
+## 16. Phase 3A — prévoir la volatilité : mesures et modèles de référence
+
+Fichiers : `src/qcs/volatility/measures.py`, `analysis.py`, `models.py`, `evaluate.py`, `run_benchmarks.py`. Résultats : `results/phase3a/`.
+
+### 16.1 Pourquoi la volatilité est prévisible (et les rendements non)
+Si tout le monde savait qu'une action va monter demain, elle aurait déjà monté aujourd'hui : les rendements sont presque imprévisibles. La **volatilité**, elle, n'offre pas ce genre de gain immédiat, et elle a une propriété très forte : la **persistance**. Une période agitée est suivie d'une période agitée (*volatility clustering*). C'est pourquoi on peut la prévoir.
+
+### 16.2 Mesurer la volatilité avec des données quotidiennes
+On ne voit jamais la « vraie » variance : on la mesure. Avec des données quotidiennes, la mesure de base est le **rendement au carré** (r²). Sur un jour, elle est extrêmement **bruitée** : un jour calme dans une période agitée donne un r² minuscule. En moyennant sur 5 ou 22 jours, le bruit diminue.
+
+- **Variance réalisée sur h jours** : RV_h = moyenne des r² des h prochaines séances. C'est la **cible**.
+- **Garman-Klass** : une estimation de la variance du jour à partir de l'ouverture, du plus haut, du plus bas et de la clôture. Elle est moins bruitée que r², car elle utilise toute l'amplitude de la journée. On s'en sert pour vérifier la robustesse.
+
+### 16.3 La perte QLIKE
+Pour comparer des prévisions de variance, on ne peut pas utiliser n'importe quelle erreur : la cible est elle-même bruitée. Patton (2011) a montré que deux pertes classent correctement les modèles malgré ce bruit : la **MSE** et la **QLIKE** = RV/F − log(RV/F) − 1.
+- La QLIKE est **relative** : se tromper de 10 % coûte pareil en période calme ou agitée.
+- Elle est **asymétrique** : sous-estimer le risque coûte plus cher que le surestimer, ce qui est raisonnable pour un gérant.
+- Elle est peu sensible aux valeurs extrêmes. La MSE, elle, est dominée par quelques journées : chez nous, le 1 % des pires observations fait 71 à 100 % de la MSE totale.
+
+### 16.4 L'analyse des séries
+- **ADF** (« la série dérive-t-elle comme une marche aléatoire ? ») est rejeté pour 99,8 % des actions : la volatilité revient vers une moyenne.
+- **KPSS** (« la série est-elle stationnaire à mémoire courte ? ») est rejeté pour 80 %. Rejeter les deux, c'est la signature de la **mémoire longue** : la volatilité revient vers sa moyenne, mais très lentement.
+- **L'autocorrélation décroît lentement**, en loi de puissance (exposant de mémoire longue d ≈ 0,33). Son niveau est faible (0,05 à 22 jours), mais c'est un effet du bruit de la mesure (le log d'un r² quotidien), pas une absence de persistance.
+- **L'effet de levier** : une baisse fait monter la volatilité future plus qu'une hausse. Il est plus fort pour l'indice (−0,15) que pour une action seule (−0,06).
+
+### 16.5 Les modèles de référence
+- **Naïf** : « la variance des 22 derniers jours continue ».
+- **HAR** (Corsi, 2009) : une régression de la variance future sur la variance du jour, de la semaine et du mois passés. Trois horizons de mémoire suffisent à imiter la mémoire longue. C'est le standard du domaine, car il est simple et robuste.
+- **GARCH(1,1)** : la variance de demain = une constante + une réaction au choc d'aujourd'hui + la persistance de la variance d'aujourd'hui. Il est estimé par maximum de vraisemblance.
+- **GJR-GARCH** : GARCH, plus un terme qui ne s'active qu'après une baisse (effet de levier).
+
+### 16.6 Ce qu'on a trouvé
+- **À 5 et 22 jours, HAR gagne en moyenne** (Diebold-Mariano significatif). Mais en regardant la **médiane** par action et par année, GARCH et GJR sont légèrement meilleurs. La différence vient de quelques **échecs catastrophiques** de GARCH, sur des actions aux cours figés (Amcor en 2019 : prévision quasi nulle, QLIKE de 19 686). **Le vrai atout de HAR, c'est sa robustesse.**
+- **HAR estimé sur toutes les actions ensemble vaut HAR action par action**, et tient mieux en période de stress.
+- **À 1 jour, la référence naïve est difficile à battre** : la cible est trop bruitée.
+
+### 16.7 Deux erreurs de ma part, et comment on les traite
+1. **La correction de Jensen.** Un modèle en logarithmes prédit log RV. Pour revenir à RV, on ne peut pas juste prendre l'exponentielle : en moyenne, exp(log X) sous-estime X. La correction pré-inscrite, exp(μ + s²/2), suppose des erreurs normales. Or à 1 jour, le log d'un r² suit une loi très asymétrique (log-χ²), et cette correction surestime la variance d'un facteur 3. La correction de **Duan** (« smearing ») utilise la moyenne empirique de exp(résidus) : elle est juste quelle que soit la loi. Elle a été ajoutée **en amendement post-hoc**, daté et étiqueté, *à côté* du résultat pré-inscrit, qu'on ne supprime pas.
+2. **Une attente mal posée** : j'attendais des pertes 2 à 5 fois plus fortes en période de stress. C'est vrai pour la MSE, pas pour la QLIKE, qui est relative.
+
+**La leçon** : la pré-inscription ne garantit pas qu'on ne se trompe pas. Elle garantit qu'on **voit** ses erreurs et qu'on ne peut pas les effacer discrètement.
+
+### 16.8 Le test de Diebold-Mariano
+Il répond à la question : « le modèle A est-il *significativement* meilleur que B, ou est-ce la chance ? ». Chaque jour, on calcule la différence de perte entre A et B, moyennée sur toutes les actions. On teste ensuite si la moyenne de cette série est nulle, avec un t de Newey-West. La correction est indispensable ici : des prévisions à 22 jours faites deux jours de suite se chevauchent presque entièrement, donc leurs erreurs sont fortement liées.
+
+---
+
+## 17. Les commandes à connaître
 
 Activer l'environnement (à faire à chaque nouveau terminal) :
 ```bash
@@ -797,6 +845,13 @@ python -m qcs.portfolio.run_optimized --dry-run
 ```bash
 python -m qcs.portfolio.run_optimized --tag v2
 ```
+Volatilité, analyse et benchmarks (phase 3A ; essai à blanc d'abord) :
+```bash
+python -m qcs.volatility.run_benchmarks --dry-run
+```
+```bash
+python -m qcs.volatility.run_benchmarks
+```
 Comparer aux portefeuilles French « Big » :
 ```bash
 python -m qcs.backtest.compare_french
@@ -808,7 +863,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 
 ---
 
-## 17. Questions d'entretien que tu dois savoir traiter
+## 18. Questions d'entretien que tu dois savoir traiter
 
 1. **« Comment évitez-vous le look-ahead bias sur les fondamentaux ? »** On date chaque valeur par sa date de dépôt (`filed`) et non par sa fin de période, et on garde la première version publiée, pas la version révisée.
 2. **« Votre univers a-t-il un biais de survie ? »** Oui, en partie : composition historique du S&P 500, mais prix manquants pour certaines sociétés retirées. On le mesure par année dans `docs/biais.md` et on teste la sensibilité des résultats.
@@ -830,6 +885,9 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 18. **« Comment évitez-vous les fuites dans une validation croisée temporelle ? »** Walk-forward à fenêtre croissante, embargo d'un mois entre la fin de l'entraînement et la date où la dernière cible est connue, et purge de 2 mois entre apprentissage et validation interne (la cible d'un mois est la feature reversal du mois suivant).
 19. **« À quoi sert un optimiseur de portefeuille si le signal est faible ? »** À ne pas perdre d'argent : sur nos 11 signaux, la pénalité de rotation divise les échanges par 5 à 10 et ramène les stratégies perdantes à zéro (+0,20 de Sharpe net en moyenne). Elle ne crée pas d'alpha, et coûte même un peu sur le seul bon signal, déjà lent.
 20. **« Votre modèle de risque est-il bien calibré ? »** On le mesure par la statistique de biais (écart-type des rendements divisés par la volatilité prévue). Elle vaut 1 à 1,5 : le risque est sous-estimé, surtout pour les portefeuilles optimisés, qui se concentrent là où le modèle se trompe (malédiction de l'optimiseur). Une covariance Ledoit-Wolf est mieux calibrée sur nos portefeuilles par déciles.
+21. **« HAR ou GARCH pour prévoir la volatilité ? »** Sur 548 actions du S&P 500 (2013-2025), HAR gagne en moyenne à 5 et 22 jours (Diebold-Mariano significatif), mais GJR-GARCH est légèrement meilleur dans le cas médian. La différence vient de rares échecs catastrophiques de GARCH (cours figés, petites capitalisations) : l'atout de HAR, c'est la robustesse.
+22. **« Comment évalue-t-on une prévision de volatilité alors que la vraie volatilité est inobservable ? »** Avec une perte robuste au bruit de la mesure (QLIKE ou MSE, Patton 2011). La QLIKE est relative et peu sensible aux extrêmes ; la MSE est dominée par quelques journées (le 1 % des pires observations fait plus de 70 % de la MSE).
+23. **« Une erreur que vous avez faite ? »** La correction de Jensen dans un HAR en logarithmes : elle suppose des erreurs normales, alors qu'à 1 jour le log d'un rendement au carré suit une loi log-χ² ; elle surestime alors la variance d'un facteur 3. Corrigée par l'estimateur de Duan, en amendement daté, sans effacer le résultat pré-inscrit.
 
 ---
 
@@ -858,11 +916,14 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Comparatif** — Chiffre d'une année passée repris dans un rapport plus récent, pour comparaison.
 **Cible (target)** — Ce que le modèle cherche à prédire ; ici, le rendement du mois suivant.
 **Autofinancé** — Portefeuille dont les ventes à découvert financent les achats (coût net nul à la mise en place).
+**Clustering de volatilité** — Les périodes agitées se suivent, les périodes calmes aussi.
 **Commit (figer un)** — Télécharger une source à une version précise (identifiée par son SHA) pour garantir la reproductibilité.
 **Capitaux propres (book equity)** — Actif − dettes : ce qui revient aux actionnaires selon les comptes.
 **Commit** — Version enregistrée du code dans git, avec un message.
 **Cross-section (coupe transversale)** — Toutes les actions à une même date.
 **Dataclass** — Classe Python qui sert à ranger des champs nommés.
+**Diebold-Mariano (test de)** — Teste si deux prévisions ont la même perte moyenne.
+**Duan (correction de, smearing)** — Retour d'une prévision en log vers le niveau, par la moyenne empirique de exp(résidus).
 **Deflated Sharpe ratio** — Sharpe corrigé du nombre de stratégies essayées.
 **Dépendance** — Bibliothèque externe dont le code a besoin.
 **EDGAR** — Base publique des dépôts de la SEC.
@@ -874,6 +935,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Embargo** — Période laissée vide entre entraînement et test pour éviter les fuites.
 **Environnement virtuel** — Installation Python isolée propre à un projet.
 **Facteur** — Caractéristique commune qui explique une partie des rendements (taille, value, momentum…).
+**GARCH** — Modèle où la variance de demain dépend du choc et de la variance d'aujourd'hui (GJR : en plus, un terme activé après une baisse).
 **Fama-French** — Modèle de référence qui explique les rendements par quelques facteurs (marché, taille, value, profitabilité, investissement).
 **Feature** — Variable d'entrée d'un modèle.
 **`filed`** — Date de dépôt d'un document à la SEC = date de disponibilité publique.
@@ -885,6 +947,8 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Deflated Sharpe ratio (Sharpe dégonflé)** — Probabilité que le vrai Sharpe soit positif, compte tenu du nombre d'essais et de la forme de la distribution.
 **Hyperparamètre** — Réglage d'un modèle fixé avant l'apprentissage (pénalité, nombre d'arbres), choisi par validation.
 **Grinold (règle de)** — Rendement attendu = IC × volatilité × score du signal.
+**Garman-Klass** — Estimation de la variance du jour à partir de l'ouverture, du plus haut, du plus bas et de la clôture.
+**HAR** — Régression de la variance future sur la variance passée du jour, de la semaine et du mois.
 **Hash (sha256)** — Empreinte numérique unique d'un fichier.
 **Garde-fou (test de régression)** — Test qui vérifie une propriété déjà garantie, pour détecter une erreur introduite plus tard.
 **Heuristique** — Règle pratique choisie d'après l'observation, sans garantie théorique ; à documenter comme telle.
@@ -894,11 +958,13 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **JSON** — Format texte de données structurées.
 **Intervalle semi-ouvert [a, b)** — Contient a, exclut b. Deux intervalles consécutifs ne se chevauchent jamais.
 **Levier brut** — Somme des positions en valeur absolue rapportée au capital (2 pour un long-short ±1).
+**Levier (effet de)** — Une baisse du prix augmente la volatilité future plus qu'une hausse.
 **Linter** — Outil qui analyse le code pour trouver erreurs et problèmes de style.
 **Long-short** — Acheter les meilleures actions et vendre à découvert les pires.
 **Look-ahead bias** — Utiliser une information qui n'était pas encore disponible.
 **Malédiction de l'optimiseur** — Un optimiseur se concentre là où les estimations sont le plus fausses, et sous-estime donc son propre risque.
 **Modèle factoriel de risque** — Covariance des actions expliquée par quelques facteurs communs plus un risque propre (Σ = B F Bᵀ + D).
+**Mémoire longue** — Autocorrélation qui décroît très lentement (en loi de puissance) avec le retard.
 **Merge** — Intégrer une branche dans une autre.
 **Mock** — Imitation d'un service externe dans un test.
 **Momentum 12-1** — Rendement des 12 derniers mois en excluant le dernier.
@@ -919,6 +985,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Retry** — Nouvelle tentative après un échec.
 **Pré-inscription** — Écrire ses attentes et son protocole avant de calculer les résultats.
 **Purge** — Écart laissé entre apprentissage et validation pour qu'aucune cible ne recoupe une feature.
+**QLIKE** — Perte relative pour évaluer une prévision de variance : RV/F − log(RV/F) − 1.
 **Rachat d'actions (buyback)** — L'entreprise rachète ses propres actions, ce qui réduit ses capitaux propres.
 **Rang cross-sectionnel** — Position d'une action parmi toutes celles de la même date, ramenée entre 0 et 1.
 **Registre des essais** — Liste en ajout seul de tout ce qui a été essayé, y compris les échecs.
@@ -953,6 +1020,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **User-Agent** — Header qui identifie l'auteur d'une requête web.
 **Vintage (version)** — Version d'une base de données révisée dans le temps (ici, la version CRSP des facteurs).
 **Validation (interne)** — Sous-période de la fenêtre d'entraînement servant à choisir les hyperparamètres, sans toucher au test.
+**Variance réalisée** — Moyenne des rendements au carré sur une période ; mesure (bruitée) de la variance.
 **Volatilité** — Ampleur des variations de prix (écart-type des rendements).
 **Walk-forward** — Validation où l'on entraîne sur le passé et teste sur la période suivante, en avançant dans le temps.
 **Winsorisation** — Ramener les valeurs extrêmes à un seuil (par exemple le 1er et le 99e percentile) pour limiter leur influence.
