@@ -32,7 +32,7 @@ from qcs.features.panel import (
 )
 
 log = logging.getLogger(__name__)
-N_TRUNCATION_DATES = 8
+N_TRUNCATION_DATES = 24
 
 
 def load_inputs(cfg) -> PanelInputs:

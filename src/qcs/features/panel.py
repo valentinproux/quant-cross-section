@@ -152,6 +152,7 @@ def build_daily_panel(inputs: PanelInputs, rf_daily: pd.Series) -> pd.DataFrame:
 # ---------------------------------------------------------------------- panel mensuel
 
 MIN_MARKET_CAP = 2e8  # 200 M$
+MAX_MARKET_CAP = 5e12  # 5 000 Md$ : au-delà, erreur d'unité résiduelle sur le nombre d'actions
 
 FEATURES = [
     "size", "book_to_market", "op_profitability", "asset_growth", "accruals",
@@ -194,8 +195,9 @@ def monthly_features(inputs: PanelInputs, dates: pd.DatetimeIndex) -> pd.DataFra
         members = members.join(acc, on="cik")
         mcap = members["price"] * members["shares_outstanding"]
         # Capitalisation invraisemblable pour un membre du S&P 500 : nombre d'actions d'une
-        # seule classe (Berkshire : actions A × cours de l'action B) ou erreur résiduelle.
-        mcap = mcap.where(mcap >= MIN_MARKET_CAP)
+        # seule classe (Berkshire : actions A × cours de l'action B) ou erreur d'unité
+        # résiduelle (quand les premières déclarations d'une entreprise sont fausses).
+        mcap = mcap.where((mcap >= MIN_MARKET_CAP) & (mcap <= MAX_MARKET_CAP))
         members["size"] = np.log(mcap.where(mcap > 0))
         members["book_to_market"] = members["book_equity_latest"].where(
             members["book_equity_latest"] > 0
@@ -209,7 +211,7 @@ def monthly_features(inputs: PanelInputs, dates: pd.DatetimeIndex) -> pd.DataFra
 
     out = pd.concat(rows, ignore_index=True)
     cols = ["date", "ticker", "cik", "sic", "price", "shares_outstanding", "book_equity_latest",
-            "fy_end", *FEATURES]  # fmt: skip
+            "fy_end", "acct_last_available", *FEATURES]  # fmt: skip
     return out[cols].sort_values(["date", "ticker"]).reset_index(drop=True)
 
 

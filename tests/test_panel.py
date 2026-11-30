@@ -71,6 +71,15 @@ def test_clean_shares_rejects_placeholders_and_unit_errors():
     assert clean_shares(s.iloc[:5]).loc[1] == 5.2e8  # 100 actions : valeur fictive rejetée
 
 
+def test_clean_shares_recovers_when_first_values_are_wrong():
+    # Cas Sempra : la première déclaration est fausse (×1e6), les suivantes sont justes.
+    s = pd.DataFrame(
+        {"cik": 1, "end": pd.date_range("2009-09-30", periods=3, freq="QE"),
+         "val": [2.46e14, 2.47e8, 2.475e8]}
+    )  # fmt: skip
+    assert clean_shares(s).loc[1] == 2.475e8
+
+
 def _known(rows):
     df = pd.DataFrame(rows, columns=["cik", "concept", "start", "end", "val"])
     df["start"] = pd.to_datetime(df["start"])

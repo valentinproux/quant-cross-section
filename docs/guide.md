@@ -15,8 +15,9 @@ Sommaire
 9. [Étape 7 — les facteurs Fama-French, expliqués](#9-étape-7--les-facteurs-fama-french-expliqués)
 10. [Étape 4 — les fondamentaux comptables, expliqués](#10-étape-4--les-fondamentaux-comptables-expliqués)
 11. [Étape 8 — les panels et les features, expliqués](#11-étape-8--les-panels-et-les-features-expliqués)
-12. [Les commandes à connaître](#12-les-commandes-à-connaître)
-13. [Questions d'entretien que tu dois savoir traiter](#13-questions-dentretien-que-tu-dois-savoir-traiter)
+12. [Étapes 9 et 10 — valider les panels et clore la phase 1](#12-étapes-9-et-10--valider-les-panels-et-clore-la-phase-1)
+13. [Les commandes à connaître](#13-les-commandes-à-connaître)
+14. [Questions d'entretien que tu dois savoir traiter](#14-questions-dentretien-que-tu-dois-savoir-traiter)
 9. [Glossaire](#glossaire)
 
 ---
@@ -142,7 +143,7 @@ En résumé : la SEC est la source la plus sûre juridiquement. Pour les prix, o
 | 5. Extension LLM | Signal tiré des 10-K / 8-K | Mesurer le gain *au-delà* des facteurs connus |
 | 6. Rédaction | Rapport, README | Le livrable final |
 
-On en est à la **phase 1, étapes 1 à 8 faites** sur 10 (les étapes 3 et 5 ont été fusionnées).
+La **phase 1 est terminée** (les 10 étapes) (les étapes 3 et 5 ont été fusionnées).
 
 ---
 
@@ -580,7 +581,42 @@ En 2010, seule la moitié des lignes a toutes les features (les comptes annuels 
 
 ---
 
-## 12. Les commandes à connaître
+## 12. Étapes 9 et 10 — valider les panels et clore la phase 1
+
+Fichiers : `src/qcs/data/check_panels.py`, `src/qcs/pipeline.py`, `tests/test_checks.py`, `tests/test_panel_data.py`, `docs/biais.md`.
+
+### 12.1 Deux sortes de tests
+- **Tests unitaires** (`pytest`) : sur de petites données construites à la main, où l'on connaît la bonne réponse. Ils vérifient que le **code** fait ce qu'on veut. Rapides, ils tournent à chaque modification.
+- **Tests sur données** (`pytest -m data`) : sur les vrais panels. Ils vérifient que les **données** produites sont saines. Un code juste peut produire des données fausses si la source est fausse (Sempra, voir 12.3).
+
+### 12.2 Les quatre familles de contrôles
+1. **Pas de futur dans les features.** Le test de troncature, étendu à **24 dates** : 0 différence. Plus un contrôle sur **chaque ligne** du panel : la date de disponibilité du chiffre comptable le plus récent utilisé doit précéder la date de formation. C'est un **garde-fou** : il vérifie une propriété garantie par construction, et il cassera si quelqu'un modifie le code par erreur un jour.
+2. **Cohérence des rendements.** Le rendement mensuel doit égaler le produit des rendements quotidiens (écart 2×10⁻¹⁶, la précision de la machine). Et, plus fort, la moyenne de nos actions pondérée par la capitalisation doit **suivre le marché** de French, calculé indépendamment par CRSP : corrélation 0,991.
+3. **Couverture minimale.** Des seuils fixés **à l'avance** (au moins 300 lignes par mois, taille ≥ 85 %…). Si une modification future fait perdre une étiquette XBRL, le test échoue au lieu de laisser passer en silence un panel appauvri.
+4. **Sauts de prix.** Un saut de plus de 40 % en un jour est soit un vrai événement, soit une erreur. Trois signatures d'erreur : un **aller-retour** (+100 % puis −50 % le lendemain), un **split oublié** (exactement −50 % ou −75 %), ou un saut **sans volume** (personne n'a échangé, donc le prix n'a probablement pas vraiment bougé). Les 29 sauts du panel ont tous un volume anormal (de 1,3 à 60 fois la normale) : ce sont de vrais événements (AIG en 2009, krach pétrolier de mars 2020…).
+
+### 12.3 Le contrôle qui a trouvé une erreur
+La première version du recoupement avec le marché donnait une corrélation de 0,945 seulement. En cherchant le mois le plus éloigné, on a trouvé **Sempra avec 246 000 milliards d'actions** : la première déclaration XBRL de l'entreprise était fausse d'un facteur un million. Notre nettoyage comparait chaque valeur aux valeurs *acceptées* précédentes. La première valeur, fausse, est donc devenue la référence, et toutes les bonnes valeurs suivantes ont été rejetées. Sempra pesait alors 99,8 % de notre « marché ».
+
+Correction : la référence est la médiane des 4 dernières déclarations, *acceptées ou non*. Une erreur isolée est rejetée, et une erreur initiale est oubliée dès que les bonnes valeurs sont majoritaires. Après correction : corrélation 0,991.
+
+**La leçon** : un contrôle global (« est-ce que mon panel ressemble au marché ? ») attrape des erreurs que des dizaines de contrôles locaux ratent.
+
+### 12.4 Pourquoi garder un seuil qui passe de justesse
+Le seuil « au moins 60 % de lignes complètes » passe avec 60,2 % début 2011. On pourrait le baisser à 55 % pour être tranquille. Ce serait une mauvaise habitude : un seuil ajusté *après* avoir vu le résultat ne protège plus rien. On le garde, et on le documente.
+
+### 12.5 La date de début des évaluations
+Décision : `period.evaluation_start = 2011-01-01` dans `configs/base.yaml`. Le panel garde 2010, où le momentum et la volatilité sont complets. Mais les modèles qui utilisent des features comptables ne seront évalués qu'à partir de 2011, quand les comptes annuels XBRL sont disponibles.
+
+### 12.6 Le pipeline en une commande
+`python -m qcs.pipeline` enchaîne les 6 étapes dans l'ordre de leurs dépendances, puis les contrôles. Le cadrage l'exige : n'importe qui doit pouvoir reconstruire tout le projet avec une commande. Grâce au cache, un second lancement ne retélécharge rien.
+
+### 12.7 `biais.md` v1
+Le document commence maintenant par une **synthèse en un tableau** : 12 biais, chacun avec sa mesure, le **sens probable de son effet** sur les résultats (optimiste, pessimiste, neutre) et son traitement. Suit l'inventaire des corrections manuelles. C'est la page qu'un recruteur ou un relecteur lira en premier : elle montre qu'on sait exactement ce que valent nos données.
+
+---
+
+## 13. Les commandes à connaître
 
 Activer l'environnement (à faire à chaque nouveau terminal) :
 ```bash
@@ -618,7 +654,18 @@ Construire les fondamentaux point-in-time :
 ```bash
 python -m qcs.data.build_fundamentals
 ```
-Construire les panels (≈ 25 min) :
+Tout reconstruire en une commande (≈ 1 h 30 la première fois, puis ≈ 35 min) :
+```bash
+python -m qcs.pipeline
+```
+Vérifier les panels construits :
+```bash
+python -m qcs.data.check_panels
+```
+```bash
+pytest -m data
+```
+Construire seulement les panels (≈ 35 min) :
 ```bash
 python -m qcs.data.build_panels
 ```
@@ -629,7 +676,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 
 ---
 
-## 13. Questions d'entretien que tu dois savoir traiter
+## 14. Questions d'entretien que tu dois savoir traiter
 
 1. **« Comment évitez-vous le look-ahead bias sur les fondamentaux ? »** On date chaque valeur par sa date de dépôt (`filed`) et non par sa fin de période, et on garde la première version publiée, pas la version révisée.
 2. **« Votre univers a-t-il un biais de survie ? »** Oui, en partie : composition historique du S&P 500, mais prix manquants pour certaines sociétés retirées. On le mesure par année dans `docs/biais.md` et on teste la sensibilité des résultats.
@@ -644,6 +691,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 11. **« Que faites-vous quand une entreprise change de structure juridique (Google → Alphabet) ? »** Une table de successions sourcée découpe la période au formulaire 8-K12B. Pour une date donnée, on cherche dans l'union des dépôts du prédécesseur et du successeur, tous publics à leur date.
 12. **« Comment prouvez-vous l'absence de fuite d'information ? »** Par un test de troncature : on recalcule les features à la date t après avoir supprimé toutes les données postérieures à t, et on vérifie qu'elles sont identiques. Sur 8 dates tirées au hasard : 0 différence.
 13. **« Votre cible est-elle biaisée ? »** Oui : les sociétés radiées n'ont pas de prix gratuits, donc on n'observe jamais de rendement de radiation (souvent très négatif). Nos résultats sont donc probablement optimistes ; on l'estime en comparant aux portefeuilles académiques construits sur l'univers complet.
+14. **« Comment validez-vous un panel de données ? »** Par des contrôles locaux (pas de futur dans les features, cohérence quotidien/mensuel, sauts de prix expliqués par le volume) et un contrôle global : le rendement pondéré de nos actions doit suivre le marché calculé indépendamment par CRSP (corrélation 0,991). C'est ce contrôle global qui a trouvé une erreur d'un facteur un million sur le nombre d'actions de Sempra.
 
 ---
 
@@ -693,6 +741,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Holding (réorganisation en)** — Création d'une nouvelle société mère qui détient l'ancienne (Google → Alphabet). Même entreprise économique, nouveau CIK.
 **Gré à gré (OTC)** — Marché hors des grandes bourses, peu réglementé et souvent très peu liquide.
 **Hash (sha256)** — Empreinte numérique unique d'un fichier.
+**Garde-fou (test de régression)** — Test qui vérifie une propriété déjà garantie, pour détecter une erreur introduite plus tard.
 **Heuristique** — Règle pratique choisie d'après l'observation, sans garantie théorique ; à documenter comme telle.
 **HAR** — Modèle de volatilité qui combine les volatilités passées sur 1 jour, 1 semaine et 1 mois.
 **Header HTTP** — Information jointe à une requête web.
@@ -732,8 +781,9 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Shrinkage (Ledoit-Wolf)** — Technique qui « rapproche » une matrice de covariance estimée d'une cible simple pour la stabiliser.
 **Snapshot** — Photo datée de l'état d'une base de données.
 **Surapprentissage** — Modèle qui apprend le bruit des données d'entraînement.
-**Test (unitaire)** — Fonction qui vérifie automatiquement un comportement du code.
 **Taux sans risque (RF)** — Rendement d'un placement sans risque de défaut ; ici, un bon du Trésor américain à 1 mois.
+**Test sur données** — Contrôle portant sur les données produites, et non sur le code (`pytest -m data`).
+**Test unitaire** — Test d'une fonction sur de petites données construites à la main, dont on connaît la bonne réponse.
 **Test de troncature** — Recalculer une feature après avoir supprimé toutes les données postérieures à sa date : si elle change, elle regarde le futur.
 **Thread-safe** — Qui fonctionne correctement même avec plusieurs fils d'exécution en parallèle.
 **Ticker** — Symbole boursier (AAPL). Il peut changer ou être réutilisé.

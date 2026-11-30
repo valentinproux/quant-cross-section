@@ -22,7 +22,7 @@ def _write(tmp_path: Path, text: str) -> Path:
 
 BASE = """
 project: {seed: 1}
-period: {start: 2010-01-01, end: 2020-12-31}
+period: {start: 2010-01-01, end: 2020-12-31, evaluation_start: 2011-01-01}
 paths: {raw: r, interim: i, processed: p}
 sec: {max_requests_per_second: %s, timeout_seconds: 5, max_retries: 1, backoff_base_seconds: 0.1}
 universe: {repo: a/b, commit: "0000000000000000000000000000000000000000", file: f.csv}

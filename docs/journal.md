@@ -171,3 +171,24 @@ Les essais de modèles y sont aussi consignés (registre anti-surapprentissage).
 **Décision proposée** : panel conservé dès décembre 2009 ; évaluation des modèles à features comptables à partir de 2011.
 
 **Prochaine étape** : étape 9 (tests de cohérence des panels : rendements quotidiens vs mensuels, couverture minimale, sauts de prix), puis finalisation de `biais.md` (étape 10).
+
+## 2026-11-30 — Phase 1, étapes 9 et 10 : validation des panels et clôture
+
+**Fait**
+- `qcs.data.check_panels` : 4 familles de contrôles (non-fuite comptable ligne par ligne, cohérence quotidien/mensuel et recoupement avec le marché, couverture minimale, sauts de prix), rapport `panel_checks.json`.
+- Test de troncature étendu à 24 dates : 0 différence sur 10 444 lignes.
+- `tests/test_checks.py` (unitaires) et `tests/test_panel_data.py` (marqueur `data`, sur les vrais panels).
+- `python -m qcs.pipeline` : toute la phase 1 en une commande.
+- `docs/biais.md` v1 : synthèse en tête (12 biais, mesure, sens de l'effet, traitement) et inventaire des corrections manuelles. README réécrit.
+- 98 tests (93 unitaires + 5 sur données), tous verts.
+
+**Corrigé grâce aux contrôles**
+- Nettoyage du nombre d'actions : la référence ignorait les valeurs rejetées, donc une première déclaration fausse (Sempra, ×10⁶) bloquait toutes les suivantes. Référence = médiane des 4 dernières déclarations. Capitalisation plafonnée à 5 000 Md$. Corrélation avec le marché : 0,945 → 0,991.
+
+**Décisions**
+- `period.evaluation_start = 2011-01-01` (validé).
+- Seuils de couverture fixés avant mesure et non ajustés (lignes complètes : 60,2 % pour un seuil de 60 %).
+
+**Critère de fin de phase 1 atteint** : panels quotidien et mensuel validés par des tests de non-fuite.
+
+**Prochaine étape** : phase 2. Baselines rendements (ridge, LightGBM), moteur de backtest avec coûts, portefeuilles par déciles puis optimisés, comparaison aux portefeuilles French / Open Source Asset Pricing pour estimer le biais de survie.

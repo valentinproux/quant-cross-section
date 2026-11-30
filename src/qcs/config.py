@@ -22,10 +22,13 @@ DEFAULT_CONFIG = PROJECT_ROOT / "configs" / "base.yaml"
 class PeriodConfig:
     start: dt.date
     end: dt.date
+    evaluation_start: dt.date
 
     def __post_init__(self) -> None:
         if self.start > self.end:
             raise ValueError(f"period.start ({self.start}) est après period.end ({self.end})")
+        if not self.start <= self.evaluation_start <= self.end:
+            raise ValueError("period.evaluation_start doit être dans [start, end]")
 
 
 @dataclass(frozen=True)

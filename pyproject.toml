@@ -34,9 +34,10 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra -m 'not network'"
+addopts = "-ra -m 'not network and not data'"
 markers = [
     "network: test qui appelle une vraie API (désactivé par défaut, lancer avec -m network)",
+    "data: contrôle sur les données construites (data/processed), lancer avec -m data",
 ]
 
 [tool.ruff]

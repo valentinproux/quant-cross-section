@@ -5,6 +5,9 @@ project:
 period:
   start: 2010-01-01
   end: 2025-12-31
+  # Début des évaluations des modèles qui utilisent des features comptables : en 2010,
+  # la moitié des lignes n'a pas encore de comptes annuels XBRL (voir docs/biais.md §7).
+  evaluation_start: 2011-01-01
 
 # Chemins relatifs à la racine du dépôt.
 paths:

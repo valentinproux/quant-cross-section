@@ -1,14 +1,37 @@
 # Cross-sectional returns, volatility & portfolio construction — free data only
 
-Research pipeline on US equities (S&P 500 historical constituents, 2010 →), built
-exclusively on free data (SEC EDGAR XBRL, Yahoo Finance / Stooq, Kenneth French Data
-Library, Open Source Asset Pricing), with strict point-in-time construction.
+Research pipeline on US equities (S&P 500 historical constituents, 2010 → 2025), built
+exclusively on free data (SEC EDGAR XBRL, Yahoo Finance, Kenneth French Data Library,
+Open Source Asset Pricing), with strict point-in-time construction.
 
-Research questions and methodology: see [`CADRAGE.md`](CADRAGE.md).
-Data biases and their measurement: see [`docs/biais.md`](docs/biais.md).
-Plain-language guide to the project and every concept (FR): see [`docs/guide.md`](docs/guide.md).
+- Research questions and methodology: [`CADRAGE.md`](CADRAGE.md)
+- Data biases, measured and documented: [`docs/biais.md`](docs/biais.md)
+- Plain-language guide to the project and every concept (FR): [`docs/guide.md`](docs/guide.md)
+- Research log: [`docs/journal.md`](docs/journal.md)
 
-> Work in progress — phase 1 (data pipeline).
+## Status
+
+**Phase 1 (data) — complete.** Daily and monthly panels, validated by look-ahead tests.
+
+| | |
+|---|---|
+| Universe | Historical S&P 500 membership (1996 → 2026), 877 membership intervals over 2009-2025 |
+| Identifiers | Ticker → SEC CIK over time, with ticker-reuse detection and 19 sourced CIK successions (e.g. Google → Alphabet) |
+| Prices | 2.68 M daily rows (Yahoo), total returns, split-unadjusted historical prices, two-stage identity check (dates, liquidity) |
+| Fundamentals | 1.2 M SEC XBRL facts, **every reported version kept**, available from the trading day after filing |
+| Factors | Fama-French 5 factors + momentum (CRSP vintage 202609), rounding-corrected daily risk-free rate |
+| Monthly panel | 77,175 rows (Dec 2009 → Nov 2025), 8 features, next-month targets |
+| Daily panel | 1.70 M rows |
+
+**Look-ahead tests** (see [`docs/biais.md`](docs/biais.md) §8):
+- truncation test: features recomputed after deleting all data posterior to the formation
+  date are identical on 24 random dates (0 differences on 10,444 rows);
+- no accounting figure available after the formation date (0 violations on 77,175 rows);
+- value-weighted return of the panel vs the Fama-French market: correlation 0.991.
+
+**Main data limitation**: survivorship. Free sources have no prices for delisted firms:
+37% of index members lack usable prices at end-2009, 3% at end-2025. Measured by year and
+to be quantified against full-universe academic portfolios in phase 2.
 
 ## Setup
 
@@ -16,22 +39,33 @@ Plain-language guide to the project and every concept (FR): see [`docs/guide.md`
 python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
-cp .env.example .env   # then set SEC_USER_AGENT
-pytest
+cp .env.example .env   # then set SEC_USER_AGENT (name + email, required by the SEC)
 ```
+
+## Reproduce
+
+```bash
+python -m qcs.pipeline       # full phase-1 pipeline (~1h30 first run, cached afterwards)
+pytest                       # unit tests
+pytest -m data               # checks on the built panels
+```
+
+Raw API responses are cached in dated snapshots under `data/raw` (write-once). Data files
+are not versioned (size, and Yahoo's terms forbid redistribution).
 
 ## Layout
 
 ```
-configs/            YAML configs (seeds, period, paths, API limits)
+configs/            YAML config, sourced manual corrections, XBRL concept map
 src/qcs/
-  data/             download clients and point-in-time data construction
-  features/         return predictors
-  models/           ridge, LightGBM, neural nets
-  volatility/       HAR, GARCH, ML / DL volatility forecasts
-  portfolio/        decile and optimized portfolio construction
-  backtest/         backtest engine with transaction costs
+  data/             download clients, point-in-time construction, panel checks
+  features/         market and accounting features, panel assembly
+  models/           (phase 2+) ridge, LightGBM, neural nets
+  volatility/       (phase 3) HAR, GARCH, ML / DL volatility forecasts
+  portfolio/        (phase 2) decile and optimized portfolio construction
+  backtest/         (phase 2) backtest engine with transaction costs
+  pipeline.py       one-command phase-1 pipeline
 tests/
 data/{raw,interim,processed}   not versioned; raw is write-once
-docs/               research log, bias inventory
+docs/               guide, bias inventory, research log
 ```

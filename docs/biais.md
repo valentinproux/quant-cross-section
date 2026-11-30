@@ -1,6 +1,33 @@
-# Inventaire des biais des données gratuites
+# Inventaire des biais des données gratuites — v1 (fin de la phase 1, 2026-11-30)
 
-Chaque biais est **mesuré**, pas seulement mentionné. Les chiffres sont remplis au fil de la phase 1.
+Chaque biais est **mesuré**, pas seulement mentionné. Ce document se lit en deux temps : la synthèse ci-dessous (2 minutes), puis le détail chiffré par section.
+
+## Synthèse
+
+| # | Biais | Ampleur mesurée | Effet probable sur les résultats | Traitement |
+|---|---|---|---|---|
+| 1 | **Survie** : pas de prix gratuits pour les sociétés radiées | 37 % des membres de l'indice sans prix utilisable fin 2009, 3 % fin 2025 (§3, §4) | **Optimiste** sur les rendements moyens (les faillites manquent) ; ambigu pour une stratégie long-short (les rachats, souvent à prime, manquent aussi) | Mesuré par année ; comparaison prévue en phase 2 avec les portefeuilles French / Open Source Asset Pricing sur l'univers complet |
+| 2 | **Rendements de radiation absents** | Cible présente à 100 % : aucune radiation observable dans le panel (§7) | **Optimiste** | Documenté ; même comparaison qu'en 1 |
+| 3 | **Effacement par Yahoo dès la radiation** | 11 sociétés radiées en 2025-2026 déjà réduites à quelques séances (§4) | L'échantillon dépend de la date de téléchargement | Réponses brutes conservées en snapshots datés |
+| 4 | **Tickers réutilisés ou repris** | 30 intervalles rejetés côté SEC ; 38 séries de prix d'une autre société, 5 reprises en cours d'intervalle, 7 séries de gré à gré (§1, §4) | Sans traitement : prix et comptes d'une autre société (erreurs graves) | Contrôles SEC (début et fin d'intervalle), dates et liquidité des séries ; correction manuelle `DD` |
+| 5 | **Réorganisations en holding** (Google → Alphabet…) | 19 successions de CIK (§1) | Sans traitement : fondamentaux manquants ou dépôts de filiale | Table de successions sourcée ; dépôts du prédécesseur limités à avant la succession |
+| 6 | **Liste S&P 500 non strictement point-in-time sur les tickers** | Ex. `AABA` dès 2015 au lieu de `YHOO` (§2) | Dates d'appartenance justes ; correspondance avec les prix parfois perdue | Documenté |
+| 7 | **Révisions comptables** | 5 à 16 % des périodes révisées selon le concept, 2 à 9 % de plus de 1 % (§6) | Sans traitement : fuite d'information (ex. Apple 2008) | Point-in-time strict : version disponible à la date de formation |
+| 8 | **Couverture XBRL avant 2011** | 5 % de lignes complètes en déc. 2009, 50 % en 2010, 70-76 % ensuite (§6, §7) | Échantillon réduit et différent en 2010 | Évaluation des modèles à partir de 2011 (`period.evaluation_start`) |
+| 9 | **Nombre d'actions** : classes multiples, erreurs de saisie | ≈ 3 % de taille manquante ; 165 erreurs d'unité nettoyées (§7) | Faible : quelques grandes capitalisations sans taille (Alphabet, Berkshire) | Nettoyage point-in-time, capitalisation plausible imposée (200 M$ – 5 000 Md$) |
+| 10 | **Facteurs Fama-French** : révisions, arrondi du RF | RF quotidien arrondi : jusqu'à 22 % d'erreur mensuelle (§5) | Biais sur les rendements en excès quotidiens | `rf_precise` recalculé ; version CRSP figée |
+| 11 | **Exécution à la clôture du jour de formation** | — | Légèrement **optimiste** (on suppose pouvoir trader au cours qui sert à calculer la feature) | Test de robustesse prévu en phase 2 : exécution décalée d'un jour |
+| 12 | **Secteur (SIC) actuel appliqué à tout l'historique** | — | Faible | Documenté |
+
+**Garanties de non-fuite** (§8) : test de troncature (features identiques avec ou sans les données postérieures), contrôle ligne par ligne des dates de disponibilité comptables, et cohérence des rendements quotidiens et mensuels.
+
+**Corrections manuelles** (toutes sourcées, vérifiées à la main) :
+- `configs/cik_successions.csv` : 19 successions de CIK ;
+- `configs/ticker_overrides.csv` : 1 correspondance ticker → CIK (`CCEP`) ;
+- `configs/price_overrides.csv` : 1 série de prix d'une autre société (`DD` avant 2017 = Dow Chemical) ;
+- `configs/xbrl_concepts.yaml` : étiquettes de repli, dont `SalesRevenueGoodsNet` ajoutée après mesure.
+
+## Inventaire détaillé
 
 | Biais | Source | Mesure | Statut |
 |---|---|---|---|
@@ -158,12 +185,12 @@ Fichiers : 5 facteurs (2x3) et momentum, quotidiens et mensuels, **version CRSP 
 
 | Année | Lignes/mois | Taille | B/M | Rentabilité | Investissement | Accruals | Momentum | Volatilité | **Toutes** |
 |---|---|---|---|---|---|---|---|---|---|
-| 2009 (déc.) | 315 | 80 % | 77 % | 5 % | 5 % | 5 % | 100 % | 100 % | **5 %** |
-| 2010 | 320 | 87 % | 84 % | 51 % | 67 % | 66 % | 100 % | 100 % | **50 %** |
+| 2009 (déc.) | 315 | 80 % | 78 % | 5 % | 5 % | 5 % | 100 % | 100 % | **5 %** |
+| 2010 | 320 | 87 % | 85 % | 51 % | 67 % | 66 % | 100 % | 100 % | **50 %** |
 | 2011 | 326 | 96 % | 94 % | 74 % | 95 % | 94 % | 100 % | 100 % | **70 %** |
-| 2015 | 366 | 97 % | 94 % | 81 % | 100 % | 97 % | 100 % | 100 % | **76 %** |
-| 2020 | 438 | 97 % | 91 % | 81 % | 100 % | 98 % | 100 % | 100 % | **75 %** |
-| 2025 | 484 | 97 % | 90 % | 80 % | 100 % | 100 % | 100 % | 100 % | **76 %** |
+| 2015 | 366 | 97 % | 94 % | 81 % | 100 % | 97 % | 100 % | 100 % | **75 %** |
+| 2020 | 438 | 97 % | 92 % | 81 % | 100 % | 98 % | 100 % | 100 % | **75 %** |
+| 2025 | 484 | 97 % | 90 % | 80 % | 100 % | 100 % | 100 % | 100 % | **77 %** |
 
 - **2010 est à moitié vide** côté comptable (XBRL obligatoire seulement depuis mi-2009). Recommandation : garder 2010 dans le panel (le momentum et la volatilité y sont complets), mais commencer l'**évaluation** des modèles qui utilisent des features comptables en **2011**.
 - **Rentabilité ≈ 80 %** : il faut le coût des ventes ou le résultat opérationnel. Les banques et assurances n'en ont pas.
@@ -171,9 +198,30 @@ Fichiers : 5 facteurs (2x3) et momentum, quotidiens et mensuels, **version CRSP 
 
 **La cible n'est jamais manquante (100 %), et c'est un symptôme du biais de survie.** Les sociétés radiées n'ont aucun prix sur Yahoo : elles ne sont jamais dans le panel, donc on n'observe jamais une radiation en cours de mois. Dans une base complète (CRSP), une partie des titres a un **rendement de radiation**, souvent très négatif pour une faillite et positif pour un rachat. Nos portefeuilles ne le subissent jamais. L'effet sera estimé en comparant nos portefeuilles aux portefeuilles académiques construits sur l'univers complet.
 
-**Test de non-fuite par troncature** : sur 8 dates tirées au hasard (graine fixe), les features recalculées après suppression de toute donnée postérieure à la date de formation sont **identiques** (0 différence sur 3 390 lignes × 11 valeurs). Résultat dans `data/processed/truncation_check.csv`.
+**Test de non-fuite par troncature** : voir §8.
 
 **Nettoyages appliqués dans les features comptables** (mesurés sur les données) :
-- nombre d'actions : rejet des valeurs < 100 000 (filiales à 100 ou 1 000 actions, zéros) et des sauts d'un facteur > 10 par rapport à la médiane des 4 valeurs précédentes (erreurs d'unité ×1 000 ou ×1 000 000, 165 cas) ;
+- nombre d'actions : rejet des valeurs < 100 000 (filiales à 100 ou 1 000 actions, zéros) et des valeurs à plus d'un facteur 10 de la médiane des 4 dernières déclarations, valeur testée comprise (erreurs d'unité ×1 000 ou ×1 000 000, 165 cas). La référence inclut les valeurs rejetées : sinon, une entreprise dont la *première* déclaration est fausse (Sempra, 2,46×10¹⁴ actions en 2009) resterait bloquée sur l'erreur. Ce défaut a été découvert par le recoupement avec le marché (§8) ;
+- capitalisation plausible imposée : entre 200 M$ et 5 000 Md$ ;
 - successions : les dépôts d'un prédécesseur postérieurs à la date de succession sont exclus (il dépose alors comme filiale : Medtronic Inc à 100 actions en 2015) ;
 - rentabilité : le coût des ventes est exigé, sinon on prend le résultat opérationnel (Exxon : CA − SG&A − intérêts ≈ CA donnait 2,19).
+
+## 8. Contrôles de cohérence des panels (étape 9, 2026-11-30)
+
+Script : `python -m qcs.data.check_panels` → `data/processed/panel_checks.json`. Tests : `pytest -m data`. Les contrôles portent sur la période d'évaluation (depuis 2011-01-01).
+
+| Contrôle | Résultat |
+|---|---|
+| **Troncature** : features recalculées après suppression des données postérieures à t, sur 24 dates tirées au hasard (graine 42) | **0 différence** sur 10 444 lignes |
+| **Disponibilité comptable** : date de disponibilité la plus tardive des chiffres comptables ≤ date de formation | **0 violation** sur 77 175 lignes |
+| **Quotidien vs mensuel** : rendement du mois = produit des rendements quotidiens du panel | 76 936 lignes, écart max 2×10⁻¹⁶ |
+| **Recoupement avec le marché** : rendement pondéré par la capitalisation de nos actions vs marché French (CRSP) | Corrélation **0,991**, écart +0,63 %/an, tracking error 2,0 %/an (179 mois) |
+| Idem, en pondération égale | Corrélation 0,960, écart −0,83 %/an, tracking error 4,4 %/an |
+| **Couverture minimale** (≥ 300 lignes/mois ; taille ≥ 85 % ; momentum et volatilité ≥ 95 % ; lignes complètes ≥ 60 %) | Respectée chaque mois ; minimum : 322 lignes, taille 95,7 %, lignes complètes **60,2 %** (début 2011, de justesse) |
+| **Sauts de prix > 40 %** | 29 sauts, **tous** accompagnés d'un volume anormal (≥ 1,25 × la normale) ; aucun aller-retour, aucun split oublié |
+
+**Lecture.**
+- Le recoupement avec le marché est le contrôle le plus global : il teste ensemble l'univers, les prix et la taille. C'est lui qui a révélé l'erreur Sempra (corrélation 0,945 avant correction, 0,991 après).
+- L'écart de +0,63 %/an en faveur de nos actions est cohérent avec le biais de survie (§1, §3) et avec la différence d'univers (S&P 500 contre toutes les actions américaines). On ne peut pas séparer ces deux effets avec ce seul chiffre.
+- Le seuil de 60 % de lignes complètes a été fixé **avant** la mesure et passe de justesse. Il sert de garde-fou contre une régression (une étiquette XBRL perdue, par exemple) et n'a pas été ajusté après coup.
+- Le seuil de volume (1,25 × la normale) est une heuristique. Les 29 sauts ont des volumes entre 1,3 et 60 fois la normale.

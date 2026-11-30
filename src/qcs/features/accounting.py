@@ -38,6 +38,7 @@ PREV_FY_MIN = pd.Timedelta(days=ANNUAL_MIN_DAYS)
 PREV_FY_MAX = pd.Timedelta(days=ANNUAL_MAX_DAYS)
 
 FEATURE_COLUMNS = [
+    "acct_last_available",
     "book_equity_latest",
     "shares_outstanding",
     "fy_end",
@@ -63,23 +64,29 @@ def _safe_div(num: pd.Series, den: pd.Series) -> pd.Series:
 def clean_shares(shares: pd.DataFrame) -> pd.Series:
     """Dernier nombre d'actions *plausible* par cik, à partir des valeurs connues.
 
-    Rejette les valeurs < MIN_SHARES et celles qui s'écartent d'un facteur > 10 de la
-    médiane des SHARES_HISTORY valeurs valides précédentes du même cik. N'utilise que des
-    valeurs antérieures : pas de fuite.
+    Rejette les valeurs < MIN_SHARES, puis celles qui s'écartent d'un facteur > 10 de la
+    médiane des SHARES_HISTORY dernières valeurs déclarées (valeur testée comprise).
+    La référence inclut les valeurs rejetées : une erreur isolée est écartée, et si les
+    *premières* valeurs d'une entreprise sont fausses (Sempra : 2,46e14 actions en 2009),
+    les bonnes valeurs reprennent le dessus dès qu'elles sont majoritaires. Une référence
+    construite sur les seules valeurs acceptées resterait bloquée sur l'erreur initiale.
+    N'utilise que des valeurs connues : pas de fuite.
     """
     out = {}
-    for cik, g in shares.sort_values("end").groupby("cik"):
-        valid: list[float] = []
+    for cik, g in shares.sort_values(
+        ["end", "available"] if "available" in shares else "end"
+    ).groupby("cik"):
+        raw: list[float] = []
+        last_ok = None
         for v in g["val"]:
             if not np.isfinite(v) or v < MIN_SHARES:
                 continue
-            if valid:
-                ref = float(np.median(valid[-SHARES_HISTORY:]))
-                if not (ref / SHARES_MAX_RATIO <= v <= ref * SHARES_MAX_RATIO):
-                    continue
-            valid.append(float(v))
-        if valid:
-            out[cik] = valid[-1]
+            raw.append(float(v))
+            ref = float(np.median(raw[-SHARES_HISTORY:]))
+            if ref / SHARES_MAX_RATIO <= v <= ref * SHARES_MAX_RATIO:
+                last_ok = float(v)
+        if last_ok is not None:
+            out[cik] = last_ok
     return pd.Series(out, dtype="float64")
 
 
@@ -92,15 +99,22 @@ def accounting_features(known: pd.DataFrame) -> pd.DataFrame:
         x = inst[inst["concept"] == concept].sort_values("end")
         return x.drop_duplicates("cik", keep="last").set_index("cik")["val"]
 
+    # Garde-fou : date de disponibilité la plus tardive parmi les chiffres connus de
+    # l'entreprise. Doit toujours être ≤ date de formation (contrôlé ligne par ligne).
+    if "available" in known.columns:
+        last_available = known.groupby("cik")["available"].max()
+    else:  # tables simplifiées (tests)
+        last_available = pd.Series(pd.NaT, index=known["cik"].unique(), dtype="datetime64[ns]")
     out = pd.DataFrame(
         {
+            "acct_last_available": last_available,
             "book_equity_latest": latest("book_equity"),
             "shares_outstanding": clean_shares(inst[inst["concept"] == "shares_outstanding"]),
         }
     )
 
     if flows.empty:
-        for c in FEATURE_COLUMNS[2:]:
+        for c in FEATURE_COLUMNS[3:]:
             out[c] = np.nan
         return out[FEATURE_COLUMNS]
 
