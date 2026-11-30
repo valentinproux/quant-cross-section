@@ -10,6 +10,7 @@ Chaque biais est **mesuré**, pas seulement mentionné. Les chiffres sont rempli
 | Qualité de la liste historique S&P 500 | fja05680/sp500 | Tickers renommés après coup (non point-in-time) | Constaté, à quantifier (§2) |
 | Révisions des fondamentaux | SEC XBRL | Part des valeurs modifiées par un dépôt ultérieur (10-K/A, retraitement) | À mesurer (étape 4) |
 | Couverture XBRL | SEC XBRL | Part des entreprises sans tag clé, par année (attendue faible avant 2011) | À mesurer (étape 4) |
+| Révisions et arrondis des facteurs Fama-French | Kenneth French Data Library | Version CRSP figée, arrondi du taux sans risque | **Mesuré** (§5) |
 | Snapshot des API SEC | SEC | Date de téléchargement conservée dans le cache (`data/raw/sec/<date>/`) | En place (étape 2) |
 
 ## 1. Identification ticker → CIK (mesure du 2026-11-30)
@@ -95,3 +96,12 @@ Part des membres de l'indice ayant un prix Yahoo à la date du dernier snapshot 
 - **Tickers repris par des titres de gré à gré.** `CPWR` (Compuware), `EP` (El Paso), `GR` (Goodrich), `GENZ` (Genzyme), `KG` (King Pharmaceuticals) et `BBT` (BB&T) désignent aujourd'hui des titres quasi illiquides dont l'historique couvre toute la période. Ils passaient le contrôle par les dates (et pour `CPWR` et `EP`, aussi le contrôle SEC). Ils sont détectés par le volume en dollars. `PARA` est une série corrompue (dividendes de 10 000 $, cours à 25 700 $).
 - **Qualité des séries retenues.** Jours manquants par rapport au calendrier de SPY : 117 au total, sur 2 tickers (`GR`, `PARA`, tous deux écartés). Aucun cours nul ou négatif. Aucun saut > 50 % un jour de split. Les rendements > 50 % qui restent dans les intervalles retenus sont réels (AIG et banques en 2008-2009, Moderna, OXY en mars 2020).
 - **Rendement total vs `adjclose` de Yahoo.** 226 écarts > 0,1 point, dont 225 des jours de détachement de dividende important (REIT, dividendes exceptionnels). Ils viennent de la formule, pas d'une erreur de données (voir `docs/guide.md`, §8).
+
+## 5. Facteurs Fama-French (téléchargement du 2026-11-30)
+
+Fichiers : 5 facteurs (2x3) et momentum, quotidiens et mensuels, **version CRSP 202609**, du 1963-07-01 au 2026-09-30. Aucune valeur manquante sur 2009-2025.
+
+- **Révisions.** French recalcule tout l'historique à chaque mise à jour de CRSP : les valeurs passées changent légèrement d'une version à l'autre. La version est enregistrée dans les métadonnées du cache et dans `data/interim/factors/checks.json`. L'ampleur des révisions sera mesurée en comparant deux versions.
+- **Arrondi du taux sans risque quotidien.** Le RF quotidien publié est arrondi à 0,01 % : sur 2009-2025, il ne prend que trois valeurs (0,00 %, 0,01 %, 0,02 %). Composé sur un mois, il s'écarte du RF mensuel publié jusqu'à 0,10 point, soit +22 % d'erreur relative en 2019 et −100 % en 2010-2015 (taux presque nul arrondi à zéro). **Correction** : `rf_precise` = RF mensuel réparti uniformément sur les séances du mois. Il compose exactement vers le chiffre mensuel (écart < 1e-14).
+- **Cohérence quotidien → mensuel** (rendement total du marché) : écart moyen de 0,03 point par mois, maximum 0,13 point. C'est l'effet des arrondis des valeurs quotidiennes, pas une incohérence.
+- **Recoupement indépendant avec SPY** (Yahoo) sur 4 276 séances communes : corrélation **0,995**, écart moyen −0,29 % par an, tracking error 1,9 % par an. L'écart s'explique par les frais de l'ETF (≈ 0,09 %/an) et par la différence d'univers (S&P 500 contre toutes les actions américaines). Aucune séance des facteurs ne manque dans SPY.

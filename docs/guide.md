@@ -12,8 +12,9 @@ Sommaire
 6. [Étape 2 — le client SEC, expliqué](#6-étape-2--le-client-sec-expliqué)
 7. [Étapes 3 et 5 — l'univers et les identifiants, expliqués](#7-étapes-3-et-5--lunivers-et-les-identifiants-expliqués)
 8. [Étape 6 — les prix quotidiens, expliqués](#8-étape-6--les-prix-quotidiens-expliqués)
-9. [Les commandes à connaître](#9-les-commandes-à-connaître)
-10. [Questions d'entretien que tu dois savoir traiter](#10-questions-dentretien-que-tu-dois-savoir-traiter)
+9. [Étape 7 — les facteurs Fama-French, expliqués](#9-étape-7--les-facteurs-fama-french-expliqués)
+10. [Les commandes à connaître](#10-les-commandes-à-connaître)
+11. [Questions d'entretien que tu dois savoir traiter](#11-questions-dentretien-que-tu-dois-savoir-traiter)
 9. [Glossaire](#glossaire)
 
 ---
@@ -139,7 +140,7 @@ En résumé : la SEC est la source la plus sûre juridiquement. Pour les prix, o
 | 5. Extension LLM | Signal tiré des 10-K / 8-K | Mesurer le gain *au-delà* des facteurs connus |
 | 6. Rédaction | Rapport, README | Le livrable final |
 
-On en est à la **phase 1, étapes 1, 2, 3, 5 et 6 faites** sur 10 (les étapes 3 et 5 ont été fusionnées).
+On en est à la **phase 1, étapes 1, 2, 3, 5, 6 et 7 faites** sur 10 (les étapes 3 et 5 ont été fusionnées).
 
 ---
 
@@ -409,7 +410,64 @@ Membres de l'indice avec un prix utilisable : **63 % en 2009 → 97 % en 2025**.
 
 ---
 
-## 9. Les commandes à connaître
+## 9. Étape 7 — les facteurs Fama-French, expliqués
+
+Fichiers : `src/qcs/data/french.py`, `src/qcs/data/build_factors.py`.
+
+### 9.1 À quoi servent les facteurs
+Un **facteur** est le rendement d'un portefeuille long-short qui capture un effet connu. Fama et French les publient gratuitement, calculés sur toutes les actions américaines (base CRSP) :
+
+| Facteur | Nom | Portefeuille |
+|---|---|---|
+| `mkt_rf` | Marché | Toutes les actions (pondérées par la capitalisation) moins le taux sans risque |
+| `smb` | *Small Minus Big* | Petites capitalisations − grandes |
+| `hml` | *High Minus Low* | Book-to-market élevé (*value*) − faible (*growth*) |
+| `rmw` | *Robust Minus Weak* | Entreprises très rentables − peu rentables |
+| `cma` | *Conservative Minus Aggressive* | Entreprises qui investissent peu − beaucoup |
+| `mom` | Momentum | Gagnantes des 12 derniers mois (hors dernier) − perdantes |
+| `rf` | Taux sans risque | Rendement d'un bon du Trésor américain à 1 mois |
+
+On s'en servira pour deux choses :
+1. **L'alpha.** On régresse les rendements de notre stratégie sur ces facteurs :
+   `r_strat − rf = α + β₁·mkt_rf + β₂·smb + … + bruit`.
+   Les β disent à quels facteurs connus la stratégie est exposée ; α est ce qui reste : la vraie valeur ajoutée. Une stratégie qui « marche » mais dont l'α est nul ne fait que reproduire des facteurs connus, qu'on peut avoir pour presque rien.
+2. **Le modèle de risque.** Pour l'optimisation de portefeuille (phase 2), la covariance entre 500 actions est trop bruitée pour être estimée directement. On l'explique par l'exposition de chaque action à quelques facteurs, plus un risque propre.
+
+**Rendement en excès** = rendement − taux sans risque. C'est ce qu'un investissement rapporte *en plus* d'un placement sans risque : la vraie rémunération du risque pris.
+
+### 9.2 Lire les fichiers sans se tromper
+Les fichiers de French sont faits pour des humains : du texte libre en tête, des valeurs en pourcentage, et pour les fichiers mensuels une deuxième section de chiffres **annuels** à la suite. Le code :
+- repère la ligne d'en-tête (celle qui commence par une virgule) ;
+- lit les lignes de données jusqu'à la première ligne vide, ce qui ignore la section annuelle ;
+- divise par 100 (−0,67 → −0,0067) ;
+- remplace les codes « valeur manquante » (−99,99) par NaN ;
+- date les mois à leur **dernier jour** (janvier 2010 → 31/01/2010).
+
+Un test vérifie chacun de ces points sur un faux fichier au même format.
+
+### 9.3 La version (« vintage ») des données
+Chaque fichier indique « created using the 202609 CRSP database ». À chaque mise à jour, French **recalcule tout l'historique** : les valeurs de 2010 peuvent changer légèrement entre deux versions (corrections de CRSP, changements de méthode). Comme pour la SEC, on fige ce qu'on a téléchargé (snapshot daté) et on note la version. Un résultat publié doit pouvoir dire « avec les facteurs version 202609 ».
+
+### 9.4 Le piège de l'arrondi du taux sans risque
+Le taux sans risque quotidien de French est arrondi à 0,01 %. En 2009-2025, il ne prend que **trois valeurs** : 0,00 %, 0,01 % ou 0,02 % par jour. Or le vrai taux quotidien était par exemple de 0,0084 % en 2019. Composé sur un mois, l'erreur atteint 20 %. Et en 2010-2015, le taux (petit mais pas nul) est arrondi à zéro.
+
+On a donc recalculé un taux quotidien précis, `rf_precise`, en répartissant le taux **mensuel** sur les séances du mois :
+```
+rf_jour = (1 + rf_mois)^(1 / nombre de séances du mois) − 1
+```
+**Est-ce une fuite ?** Non. Le rendement d'un bon du Trésor à 1 mois est fixé au moment de l'achat, en début de mois : on le connaît dès le premier jour.
+
+**La leçon** : une donnée « officielle » peut avoir une précision insuffisante pour l'usage qu'on en fait. On ne le voit qu'en la confrontant à une autre (ici, le chiffre mensuel).
+
+### 9.5 Les contrôles de cohérence
+- **Quotidien → mensuel.** En composant les rendements quotidiens du marché sur un mois, on retrouve le chiffre mensuel publié à 0,03 point près. **Composer** : (1 + r₁) × (1 + r₂) × … − 1, et non la somme, car les gains se réinvestissent.
+- **Recoupement avec SPY.** SPY est un **ETF** (fonds coté en bourse) qui réplique le S&P 500. Son rendement (téléchargé sur Yahoo à l'étape 6) a une **corrélation** de 0,995 avec le marché de French (calculé par CRSP). La corrélation mesure à quel point deux séries bougent ensemble : 1 = parfaitement, 0 = aucun lien. La **tracking error** (écart-type de la différence, annualisé) est de 1,9 % par an. L'écart moyen de −0,29 % par an s'explique : SPY prélève des frais (≈ 0,09 %), et le S&P 500 ne contient pas les petites capitalisations, qui font partie du marché de French.
+
+Deux sources indépendantes qui racontent la même histoire : c'est la meilleure preuve que nos données de prix sont saines.
+
+---
+
+## 10. Les commandes à connaître
 
 Activer l'environnement (à faire à chaque nouveau terminal) :
 ```bash
@@ -439,6 +497,10 @@ Télécharger les prix et construire le panel quotidien :
 ```bash
 python -m qcs.data.build_prices
 ```
+Télécharger les facteurs Fama-French :
+```bash
+python -m qcs.data.build_factors
+```
 Essayer le client à la main :
 ```bash
 python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); print(list(c.companyfacts(320193)['facts']['us-gaap'])[:10])"
@@ -446,7 +508,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 
 ---
 
-## 10. Questions d'entretien que tu dois savoir traiter
+## 11. Questions d'entretien que tu dois savoir traiter
 
 1. **« Comment évitez-vous le look-ahead bias sur les fondamentaux ? »** On date chaque valeur par sa date de dépôt (`filed`) et non par sa fin de période, et on garde la première version publiée, pas la version révisée.
 2. **« Votre univers a-t-il un biais de survie ? »** Oui, en partie : composition historique du S&P 500, mais prix manquants pour certaines sociétés retirées. On le mesure par année dans `docs/biais.md` et on teste la sensibilité des résultats.
@@ -455,6 +517,8 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 5. **« Pourquoi la volatilité est-elle plus prévisible que les rendements ? »** Elle est persistante (*volatility clustering*). Les rendements, eux, sont proches d'un bruit, car tout signal évident est vite arbitré par le marché.
 6. **« Peut-on utiliser les prix ajustés de Yahoo pour calculer la capitalisation ? »** Non. Ils sont ajustés rétroactivement des splits futurs : la taille serait fausse, et ce serait une fuite d'information. On reconstruit le cours réel d'époque en défaisant les splits postérieurs.
 7. **« Comment savez-vous que vos prix sont ceux de la bonne société ? »** Deux contrôles : les dates (la série doit couvrir l'intervalle d'appartenance) et la liquidité (le volume en dollars doit être plausible pour un membre du S&P 500). Le second a attrapé des cas que le premier laissait passer (GENZ).
+8. **« Comment calculez-vous l'alpha d'une stratégie ? »** On régresse ses rendements en excès sur les facteurs Fama-French (marché, taille, value, rentabilité, investissement, momentum). L'alpha est la constante : le rendement que les facteurs connus n'expliquent pas.
+9. **« Utilisez-vous le taux sans risque quotidien de French tel quel ? »** Non : il est arrondi à 0,01 % et ne prend que trois valeurs. On le recalcule à partir du taux mensuel, connu dès le début du mois, donc sans fuite.
 
 ---
 
@@ -475,6 +539,8 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Cache** — Copie locale d'une donnée pour ne pas la retélécharger.
 **Capitalisation** — Prix de l'action × nombre d'actions.
 **CIK** — *Central Index Key* : identifiant permanent d'une entreprise à la SEC.
+**Composer (des rendements)** — Enchaîner des rendements en les multipliant : (1 + r₁)(1 + r₂)… − 1. Les gains se réinvestissent, d'où le produit et non la somme.
+**Corrélation** — Mesure (de −1 à 1) de la tendance de deux séries à bouger ensemble.
 **Commit (figer un)** — Télécharger une source à une version précise (identifiée par son SHA) pour garantir la reproductibilité.
 **Commit** — Version enregistrée du code dans git, avec un message.
 **Cross-section (coupe transversale)** — Toutes les actions à une même date.
@@ -483,6 +549,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Dépendance** — Bibliothèque externe dont le code a besoin.
 **EDGAR** — Base publique des dépôts de la SEC.
 **Détachement (ex-date)** — Jour où l'action cote sans le droit au dividende : son cours baisse d'environ le montant versé.
+**ETF** — Fonds coté en bourse qui réplique un indice (SPY réplique le S&P 500).
 **Embargo** — Période laissée vide entre entraînement et test pour éviter les fuites.
 **Environnement virtuel** — Installation Python isolée propre à un projet.
 **Facteur** — Caractéristique commune qui explique une partie des rendements (taille, value, momentum…).
@@ -519,6 +586,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Retry** — Nouvelle tentative après un échec.
 **Refactoring** — Réorganiser le code sans changer son comportement, sous la protection des tests.
 **Rendement total** — Variation de cours + dividendes reçus, rapportée au cours de la veille.
+**Rendement en excès** — Rendement moins taux sans risque : la rémunération du risque pris.
 **Seed** — Point de départ du générateur aléatoire.
 **Sharpe ratio** — Rendement moyen excédentaire divisé par la volatilité : le rendement par unité de risque.
 **Split** — Division d'une action en plusieurs (4:1 : une action à 500 $ devient quatre à 125 $). Neutre pour l'actionnaire.
@@ -526,13 +594,16 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Snapshot** — Photo datée de l'état d'une base de données.
 **Surapprentissage** — Modèle qui apprend le bruit des données d'entraînement.
 **Test (unitaire)** — Fonction qui vérifie automatiquement un comportement du code.
+**Taux sans risque (RF)** — Rendement d'un placement sans risque de défaut ; ici, un bon du Trésor américain à 1 mois.
 **Thread-safe** — Qui fonctionne correctement même avec plusieurs fils d'exécution en parallèle.
 **Ticker** — Symbole boursier (AAPL). Il peut changer ou être réutilisé.
 **Ticker réutilisé** — Ticker libéré par une société disparue puis attribué à une autre (S : Sprint → SentinelOne).
 **Volume en dollars** — Cours × nombre d'actions échangées : l'argent qui change de mains en une journée.
+**Tracking error** — Écart-type (annualisé) de la différence de rendement entre deux portefeuilles.
 **Turnover** — Part du portefeuille renouvelée à chaque rééquilibrage.
 **Univers** — Ensemble des titres éligibles à une date donnée.
 **User-Agent** — Header qui identifie l'auteur d'une requête web.
+**Vintage (version)** — Version d'une base de données révisée dans le temps (ici, la version CRSP des facteurs).
 **Volatilité** — Ampleur des variations de prix (écart-type des rendements).
 **Walk-forward** — Validation où l'on entraîne sur le passé et teste sur la période suivante, en avançant dans le temps.
 **XBRL** — Format où chaque chiffre d'un rapport financier est étiqueté pour les machines.

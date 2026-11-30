@@ -96,3 +96,20 @@ Les essais de modèles y sont aussi consignés (registre anti-surapprentissage).
 **Constats** : voir `docs/biais.md` §4. Couverture : 63 % en 2009, 97 % en 2025. Yahoo efface l'historique dès la radiation : la date de téléchargement change l'échantillon.
 
 **Prochaine étape** : facteurs Fama-French (étape 7), puis table des successions de CIK et fondamentaux XBRL (étape 4).
+
+## 2026-11-30 — Phase 1, étape 7 : facteurs Fama-French
+
+**Fait**
+- `qcs.data.french` : téléchargement (cache daté, zip brut conservé), lecture robuste du format French (première section seulement, % → décimales, −99,99 → NaN, mois datés au dernier jour), version CRSP enregistrée.
+- `python -m qcs.data.build_factors` : 5 facteurs + momentum, quotidiens et mensuels (1963 → 2026-09-30, version CRSP 202609), plus les contrôles de cohérence dans `checks.json`.
+- 7 nouveaux tests (59 au total).
+
+**Constats**
+- Le RF quotidien publié est arrondi à 0,01 % (3 valeurs possibles) : jusqu'à 22 % d'erreur relative mensuelle. Ajout de `rf_precise`, recalculé à partir du RF mensuel (connu en début de mois, donc sans fuite).
+- SPY (Yahoo) face au marché de French (CRSP) : corrélation 0,995, écart −0,29 %/an, tracking error 1,9 %/an. Deux sources indépendantes concordent.
+
+**Décisions**
+- Garder `rf` (publié) et `rf_precise` ; utiliser `rf_precise` pour nos rendements en excès quotidiens.
+- Open Source Asset Pricing reporté à la phase 2 (comparaison des signaux).
+
+**Prochaine étape** : table des successions de CIK, puis fondamentaux XBRL (étape 4).
