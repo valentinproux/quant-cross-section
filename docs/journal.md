@@ -331,3 +331,37 @@ Aucun rendement de stratégie n'a encore été calculé sur nos données. Ces at
 **Ce que je ne ferai pas** : retirer le reversal ou lisser les prédictions *maintenant*, au vu de ces résultats, puis présenter le nouveau chiffre comme un résultat. Ce serait du snooping. Si on teste ces variantes, ce sera comme de **nouveaux essais pré-inscrits**, comptés dans le Sharpe dégonflé.
 
 **Prochaine étape** : sous-étape C (risque, optimisation avec pénalité de rotation, comparaison finale), avec sa propre pré-inscription commitée seule.
+
+## 2026-11-30 — Phase 2C : PRÉ-INSCRIPTION (commitée seule, avant tout code et tout calcul)
+
+**Question de recherche (CADRAGE §4.3)** : à signal donné, combien de performance nette gagne-t-on, ou perd-on, en passant d'un portefeuille par déciles à une construction optimisée (modèle de risque, contraintes, pénalité de rotation) ?
+
+**Le choix du signal, sans snooping.** On n'optimise pas « le signal qui a marché » (la rentabilité, repérée après coup en 2A). On applique **la même optimisation, réglée à l'avance, à tous les signaux déjà inscrits** : les 8 signaux de 2A et les 3 modèles de 2B, soit 11 signaux. La question porte sur la *construction*, pas sur le signal. La réponse est la distribution du gain (optimisé − déciles) sur ces 11 signaux. La rentabilité y figure comme les autres, sans traitement particulier.
+
+**Protocole figé**
+- Fenêtre commune : formations de 2013-01 à 2025-11 (155 mois), celle des modèles de 2B.
+- Référence : long-short décile 10 − décile 1, pondéré par la capitalisation, recalculé sur la même fenêtre.
+- **Modèle de risque factoriel** (estimé à chaque date t sur les 252 séances jusqu'à t incluse, au moins 200 observations par action, sinon l'action est exclue) :
+  - expositions : régression des rendements quotidiens en excès (avec `rf_precise`) sur les 6 facteurs FF quotidiens (marché, SMB, HML, RMW, CMA, momentum) ;
+  - covariance des facteurs : covariance empirique sur la même fenêtre ;
+  - risque propre : variance des résidus ;
+  - Σ = B F Bᵀ + D.
+- **Rendement attendu** (règle de Grinold) : α_i = IC × σ_i × z_i, avec z_i le score normal du rang du signal (centré, réduit), σ_i la volatilité propre mensuelle de l'action et IC = 0,02 (valeur fixée à l'avance, non estimée).
+- **Optimisation** (cvxpy), à chaque date :
+  - maximiser αᵀw − κ × c × Σ|w − w̃_précédent| (c = 20 pb, w̃ = poids précédents après dérive) ;
+  - sous contraintes : Σw = 0 (autofinancé) ; bêta marché du portefeuille = 0 ; |w_i| ≤ 2 % ; Σ|w_i| ≤ 2 ; volatilité ex ante ≤ 10 % par an.
+  - **κ = 1** (configuration principale). Sensibilité : κ ∈ {0,5 ; 2}.
+- **Essais inscrits** : 11 signaux × 3 valeurs de κ = **33 essais** (55 au total au registre). Les variantes de κ sont comptées comme des essais, pas comme de simples sensibilités.
+- **Mesures** : Sharpe brut et net (10/20/30 pb), rotation, bêta réalisé (régression sur le marché), alpha FF5 + momentum, Sharpe dégonflé ; **calibration du risque** : statistique de biais = écart-type des rendements mensuels divisés par la volatilité ex ante (1 = parfaitement calibré).
+- **Étude de calibration annexe** (pas un essai) : la même statistique de biais pour les portefeuilles par déciles, avec deux modèles de risque : le modèle factoriel et une covariance Ledoit-Wolf complète des actions.
+- **Test principal** : sur les 11 signaux appariés, différence moyenne de Sharpe net à 20 pb (optimisé κ = 1 − déciles), et nombre de signaux améliorés. Les 11 signaux étant corrélés, ce test est indicatif.
+
+**Attentes**
+1. **Rotation** : l'optimisation la réduit d'au moins 50 % pour les signaux rapides (reversal, momentum, volatilité, et les 3 modèles).
+2. **Sharpe net** : amélioré pour au moins 7 signaux sur 11, surtout grâce à la baisse des coûts. Mais comme la plupart des signaux n'ont pas d'alpha, leur Sharpe net passe de négatif à environ 0, pas au-delà.
+3. **Rentabilité** : Sharpe net optimisé proche de celui des déciles (à ±0,15 près). Le signal est lent, donc peu de rotation à gagner, et les contraintes peuvent coûter un peu.
+4. **Bêta réalisé** : |β| < 0,1 pour les portefeuilles optimisés, nettement plus pour certains déciles (faible volatilité, taille).
+5. **Calibration** : statistique de biais du modèle factoriel dans [0,8 ; 1,2] pour les portefeuilles optimisés. La covariance Ledoit-Wolf complète sous-estime davantage le risque des portefeuilles (biais > 1,2).
+6. **Volatilité réalisée** des portefeuilles optimisés : 10 % ± 3 % par an.
+7. **Aucun essai** n'atteint un Sharpe dégonflé > 0,95.
+8. **κ** : κ = 2 réduit encore la rotation mais ne change pas le classement des signaux ; κ = 0,5 dégrade le net pour les signaux rapides.
