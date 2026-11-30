@@ -17,8 +17,9 @@ Sommaire
 11. [Étape 8 — les panels et les features, expliqués](#11-étape-8--les-panels-et-les-features-expliqués)
 12. [Étapes 9 et 10 — valider les panels et clore la phase 1](#12-étapes-9-et-10--valider-les-panels-et-clore-la-phase-1)
 13. [Phase 2A — mesurer une stratégie, expliqué](#13-phase-2a--mesurer-une-stratégie-expliqué)
-14. [Les commandes à connaître](#14-les-commandes-à-connaître)
-15. [Questions d'entretien que tu dois savoir traiter](#15-questions-dentretien-que-tu-dois-savoir-traiter)
+14. [Phase 2B — les modèles en walk-forward, expliqué](#14-phase-2b--les-modèles-en-walk-forward-expliqué)
+15. [Les commandes à connaître](#15-les-commandes-à-connaître)
+16. [Questions d'entretien que tu dois savoir traiter](#16-questions-dentretien-que-tu-dois-savoir-traiter)
 9. [Glossaire](#glossaire)
 
 ---
@@ -655,7 +656,39 @@ Chaque essai (un signal, une pondération) est **inscrit avant d'être calculé*
 
 ---
 
-## 14. Les commandes à connaître
+## 14. Phase 2B — les modèles en walk-forward, expliqué
+
+Fichiers : `src/qcs/models/walk_forward.py`, `estimators.py`, `run_models.py`. Résultats : `results/phase2b/`.
+
+### 14.1 Le walk-forward, concrètement
+Pour tester l'année 2017, on entraîne le modèle sur toutes les dates **de décembre 2009 à octobre 2016**, puis on prédit chaque mois de 2017. Pour 2018, on ré-entraîne jusqu'à octobre 2017, et ainsi de suite jusqu'en 2025. La fenêtre **croît** : chaque modèle voit tout le passé disponible.
+
+Pourquoi s'arrêter à octobre et pas à décembre ? Le modèle est entraîné fin décembre 2016. La cible de la date de novembre (le rendement de décembre) n'est connue que ce jour-là, donc on s'arrête à novembre. On retire encore un mois de marge, l'**embargo**, pour ne prendre aucun risque de chevauchement. Résultat : octobre.
+
+### 14.2 La validation interne, et la purge
+Pour choisir les hyperparamètres (la pénalité de ridge, la taille des arbres de LightGBM), on ne regarde **jamais** l'année de test. On découpe la fenêtre d'entraînement : les 24 derniers mois servent de **validation**, et on apprend sur ce qui précède. La configuration au meilleur IC de validation est retenue, puis le modèle est ré-entraîné sur toute la fenêtre.
+
+La **purge** : entre la fin de la sous-fenêtre d'apprentissage et le début de la validation, on laisse 2 mois. Sinon, la cible d'une date d'apprentissage (le rendement du mois suivant) serait exactement le *reversal* de la première date de validation, une fuite subtile.
+
+### 14.3 Les trois modèles
+- **Composite** : la moyenne des 8 rangs. Pas d'apprentissage, donc pas de surapprentissage possible. C'est la référence que tout modèle doit battre.
+- **Ridge** : une régression linéaire où l'on pénalise la taille des coefficients (L2). Plus la pénalité α est forte, plus les coefficients sont tirés vers 0. C'est utile quand le signal est faible, car on évite de surréagir au bruit.
+- **LightGBM** : des centaines de petits arbres de décision, chacun corrigeant les erreurs des précédents (*boosting*). Il peut capter des effets **non linéaires** et des **interactions** (« la value marche seulement chez les entreprises rentables »). Le prix à payer : il surapprend facilement quand les données sont bruitées.
+
+### 14.4 Ce qui s'est passé, et pourquoi
+**Aucun modèle n'est rentable après coûts**, alors que la rentabilité seule l'est (Sharpe net 0,7). Trois raisons :
+1. **La dilution.** Sept signaux sur huit sont nuls sur la période. Les combiner ajoute surtout du bruit au seul signal utile.
+2. **Le bruit de la sélection.** La pénalité de ridge retenue saute de 1 à 10 000 d'une année à l'autre. Quand l'IC de validation vaut 0,01 ± 0,03, « choisir la meilleure configuration » revient à tirer au sort. Leçon : la validation croisée ne fonctionne que si le signal dépasse le bruit d'estimation.
+3. **La rotation.** Les modèles s'appuient sur le reversal et le momentum, dont les classements changent entièrement chaque mois. Les portefeuilles tournent à environ 2 par mois, et les coûts effacent tout.
+
+### 14.5 Pourquoi on ne « corrige » pas tout de suite
+On pourrait retirer le reversal, lisser les prédictions, essayer d'autres grilles… et finir par trouver une variante qui marche. Mais chaque tentative *après avoir vu les résultats* est un essai de plus. Les présenter comme un résultat propre serait du **snooping**. Si on teste ces idées, ce sera comme de **nouveaux essais pré-inscrits**, comptés dans le Sharpe dégonflé.
+
+C'est aussi un résultat en soi, intéressant pour un recruteur : sur des grandes capitalisations, avec des données gratuites et des coûts réalistes, **le machine learning n'apporte rien par rapport à un bon signal économique**. Le dire honnêtement vaut plus qu'un backtest à Sharpe 3.
+
+---
+
+## 15. Les commandes à connaître
 
 Activer l'environnement (à faire à chaque nouveau terminal) :
 ```bash
@@ -712,6 +745,10 @@ Lancer les 8 signaux un par un (phase 2A) :
 ```bash
 python -m qcs.backtest.run_single_factors --tag v2
 ```
+Lancer les modèles en walk-forward (phase 2B) :
+```bash
+python -m qcs.models.run_models --tag v2
+```
 Comparer aux portefeuilles French « Big » :
 ```bash
 python -m qcs.backtest.compare_french
@@ -723,7 +760,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 
 ---
 
-## 15. Questions d'entretien que tu dois savoir traiter
+## 16. Questions d'entretien que tu dois savoir traiter
 
 1. **« Comment évitez-vous le look-ahead bias sur les fondamentaux ? »** On date chaque valeur par sa date de dépôt (`filed`) et non par sa fin de période, et on garde la première version publiée, pas la version révisée.
 2. **« Votre univers a-t-il un biais de survie ? »** Oui, en partie : composition historique du S&P 500, mais prix manquants pour certaines sociétés retirées. On le mesure par année dans `docs/biais.md` et on teste la sensibilité des résultats.
@@ -741,6 +778,8 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 14. **« Comment validez-vous un panel de données ? »** Par des contrôles locaux (pas de futur dans les features, cohérence quotidien/mensuel, sauts de prix expliqués par le volume) et un contrôle global : le rendement pondéré de nos actions doit suivre le marché calculé indépendamment par CRSP (corrélation 0,991). C'est ce contrôle global qui a trouvé une erreur d'un facteur un million sur le nombre d'actions de Sempra.
 15. **« Comment évitez-vous de tromper vos propres backtests ? »** Pré-inscription des attentes avant tout calcul, registre des essais en ajout seul, et Sharpe dégonflé par le nombre d'essais. Notre meilleur signal (rentabilité, Sharpe 0,7) n'a qu'un Sharpe dégonflé de 0,74 : prometteur, pas prouvé.
 16. **« Quels facteurs fonctionnent encore sur les grandes capitalisations américaines ? »** Sur 2011-2025 dans le S&P 500, seule la rentabilité donne un signal net de coûts (IC t = 2,9, alpha 5 %/an). La value, le momentum, la taille et la faible volatilité sont nuls ou négatifs ; le reversal est détruit par les coûts.
+17. **« Le machine learning améliore-t-il vos prédictions ? »** Non, sur ce problème : ridge et LightGBM en walk-forward n'ont pas d'IC significatif et perdent de l'argent après coûts (rotation ≈ 2 par mois), alors que le signal de rentabilité seul tient. Avec 400 actions par mois et un IC de l'ordre de 0,01, la sélection d'hyperparamètres est du bruit et la combinaison dilue le seul signal utile.
+18. **« Comment évitez-vous les fuites dans une validation croisée temporelle ? »** Walk-forward à fenêtre croissante, embargo d'un mois entre la fin de l'entraînement et la date où la dernière cible est connue, et purge de 2 mois entre apprentissage et validation interne (la cible d'un mois est la feature reversal du mois suivant).
 
 ---
 
@@ -758,6 +797,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Backtest** — Simulation d'une stratégie sur des données passées.
 **Biais de survie** — Erreur qui vient de n'étudier que ce qui existe encore aujourd'hui.
 **Book-to-market** — Valeur comptable des fonds propres divisée par la capitalisation boursière.
+**Boosting** — Méthode qui enchaîne de nombreux petits modèles, chacun corrigeant les erreurs des précédents (LightGBM).
 **Branche (git)** — Ligne de développement parallèle.
 **Cache** — Copie locale d'une donnée pour ne pas la retélécharger.
 **Capitalisation** — Prix de l'action × nombre d'actions.
@@ -792,6 +832,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Gré à gré (OTC)** — Marché hors des grandes bourses, peu réglementé et souvent très peu liquide.
 **Décile** — Un des 10 groupes de taille égale obtenus en triant les actions.
 **Deflated Sharpe ratio (Sharpe dégonflé)** — Probabilité que le vrai Sharpe soit positif, compte tenu du nombre d'essais et de la forme de la distribution.
+**Hyperparamètre** — Réglage d'un modèle fixé avant l'apprentissage (pénalité, nombre d'arbres), choisi par validation.
 **Hash (sha256)** — Empreinte numérique unique d'un fichier.
 **Garde-fou (test de régression)** — Test qui vérifie une propriété déjà garantie, pour détecter une erreur introduite plus tard.
 **Heuristique** — Règle pratique choisie d'après l'observation, sans garantie théorique ; à documenter comme telle.
@@ -810,6 +851,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Multiple testing** — Plus on teste d'hypothèses, plus on trouve de faux positifs.
 **Neutre au marché** — Portefeuille dont le rendement ne dépend pas de la direction du marché (bêta ≈ 0).
 **Newey-West (t de)** — t de Student corrigé de l'autocorrélation et de l'hétéroscédasticité des observations.
+**Non-linéarité / interaction** — Effet d'une variable qui dépend de son niveau ou d'une autre variable.
 **OHLC** — *Open, High, Low, Close* : prix d'ouverture, plus haut, plus bas et clôture.
 **Paquet (Python)** — Dossier de code importable.
 **Panel** — Tableau dates × actions : une ligne par (date, action).
@@ -821,9 +863,11 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Rate limiter** — Mécanisme qui plafonne le nombre de requêtes par unité de temps.
 **Retry** — Nouvelle tentative après un échec.
 **Pré-inscription** — Écrire ses attentes et son protocole avant de calculer les résultats.
+**Purge** — Écart laissé entre apprentissage et validation pour qu'aucune cible ne recoupe une feature.
 **Rachat d'actions (buyback)** — L'entreprise rachète ses propres actions, ce qui réduit ses capitaux propres.
 **Rang cross-sectionnel** — Position d'une action parmi toutes celles de la même date, ramenée entre 0 et 1.
 **Registre des essais** — Liste en ajout seul de tout ce qui a été essayé, y compris les échecs.
+**Ridge** — Régression linéaire avec pénalité L2 sur les coefficients.
 **Refactoring** — Réorganiser le code sans changer son comportement, sous la protection des tests.
 **Rendement de détention** — Rendement d'une action entre deux dates d'exécution du portefeuille.
 **Rendement de radiation (delisting return)** — Rendement d'une action le mois où elle quitte la cote ; absent des données gratuites.
@@ -853,6 +897,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Univers** — Ensemble des titres éligibles à une date donnée.
 **User-Agent** — Header qui identifie l'auteur d'une requête web.
 **Vintage (version)** — Version d'une base de données révisée dans le temps (ici, la version CRSP des facteurs).
+**Validation (interne)** — Sous-période de la fenêtre d'entraînement servant à choisir les hyperparamètres, sans toucher au test.
 **Volatilité** — Ampleur des variations de prix (écart-type des rendements).
 **Walk-forward** — Validation où l'on entraîne sur le passé et teste sur la période suivante, en avançant dans le temps.
 **Winsorisation** — Ramener les valeurs extrêmes à un seuil (par exemple le 1er et le 99e percentile) pour limiter leur influence.

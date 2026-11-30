@@ -295,3 +295,39 @@ Aucun rendement de stratégie n'a encore été calculé sur nos données. Ces at
 5. **Coefficient de ridge sur la rentabilité** : positif et le plus grand des 8 à partir de 2018.
 6. **Aucun modèle** n'atteint un Sharpe dégonflé > 0,95.
 7. **Rotation** des portefeuilles de modèles : entre 0,5 et 1,0 par mois (entre la rentabilité, lente, et le momentum, rapide).
+
+## 2026-11-30 — Phase 2B : résultats (confrontés à la pré-inscription du commit 07ff6a9)
+
+**Fait**
+- `qcs.models.walk_forward` : découpage annuel avec embargo (entraînement jusqu'à octobre Y−1) et validation interne purgée (2 mois d'écart).
+- `qcs.models.estimators` : composite, ridge, LightGBM déterministe ; grilles conformes à la pré-inscription (testé).
+- `python -m qcs.models.run_models` : 6 essais inscrits avant entraînement (22 au registre). Essai à blanc sur une année, sans registre, avant le vrai lancement.
+- 8 nouveaux tests (112 au total).
+
+**Résultats** (formations 2013-01 → 2025-11, 155 mois)
+
+| Modèle | IC (t) | Sharpe brut EW / VW | Sharpe net 20 pb EW / VW | Alpha VW (t) | Rotation | DSR max |
+|---|---|---|---|---|---|---|
+| Composite | +0,008 (+0,8) | +0,13 / −0,18 | −0,30 / −0,54 | +1,0 % (+0,2) | 2,2-2,4 | 0,08 |
+| Ridge | −0,003 (−0,2) | −0,19 / −0,19 | −0,54 / −0,54 | −5,0 % (−1,7) | 2,0-2,2 | 0,01 |
+| LightGBM | +0,008 (+1,0) | +0,13 / +0,28 | −0,44 / −0,11 | +3,5 % (+1,3) | 2,0-2,2 | 0,19 |
+| *Rentabilité seule (référence non inscrite)* | *+0,021 (+3,1)* | *+0,81 / +0,76* | *+0,73 / +0,69* | *+5,9 % (+2,6)* | *0,28* | *0,84* |
+
+**Confrontation aux attentes**
+1. Composite faible (IC ≈ 0,005) : ✅ (0,008, non significatif).
+2. Ridge meilleur que le composite : ❌ (IC négatif).
+3. Ridge moins bon que la rentabilité seule : ✅ (très nettement).
+4. LightGBM pas meilleur que ridge : ❌ (un peu meilleur, mais les deux sont proches de zéro).
+5. Coefficient de ridge sur la rentabilité le plus grand à partir de 2018 : partiellement (2018, 2023, 2024 ; en 2019-2022, la pénalité maximale écrase tous les coefficients et le reversal domine).
+6. Aucun Sharpe dégonflé > 0,95 : ✅ (maximum 0,19 pour les modèles).
+7. Rotation entre 0,5 et 1,0 : ❌ (2,0 à 2,4).
+
+**Lecture**
+- **Aucun modèle n'apporte de valeur nette de coûts.** La combinaison de 8 signaux dont 7 sont nuls dilue le seul signal fort (la rentabilité).
+- **Le choix des hyperparamètres est du bruit** : α de ridge sautant de 1 à 10 000 d'une année à l'autre, IC de validation entre −0,01 et +0,05. Avec un rapport signal/bruit aussi faible, la validation interne ne sélectionne rien de stable.
+- **La rotation tue les modèles** : ils s'appuient sur le reversal et le momentum (LightGBM leur donne les plus fortes importances), dont les classements changent entièrement chaque mois. Même le composite tourne à 2,2 par mois, car une de ses 8 composantes (le reversal) se renouvelle intégralement.
+- C'est la motivation directe de la sous-étape C : un portefeuille optimisé avec **pénalité de rotation** est la réponse naturelle à ce problème.
+
+**Ce que je ne ferai pas** : retirer le reversal ou lisser les prédictions *maintenant*, au vu de ces résultats, puis présenter le nouveau chiffre comme un résultat. Ce serait du snooping. Si on teste ces variantes, ce sera comme de **nouveaux essais pré-inscrits**, comptés dans le Sharpe dégonflé.
+
+**Prochaine étape** : sous-étape C (risque, optimisation avec pénalité de rotation, comparaison finale), avec sa propre pré-inscription commitée seule.

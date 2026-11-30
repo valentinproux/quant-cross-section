@@ -35,6 +35,12 @@ FF5+momentum alpha 5.2%/yr, Sharpe 0.70 gross / 0.64 net of 20 bp), but its defl
 0.74 (16 trials): promising, not proven. Value, momentum, size and low volatility are flat or
 negative; short-term reversal is wiped out by costs. Details: [`docs/journal.md`](docs/journal.md).
 
+**Phase 2B (walk-forward models, 2013-2025)** — composite, ridge and LightGBM with annual
+expanding-window retraining, 1-month embargo and purged internal validation. None adds value
+net of costs (best: LightGBM, rank IC 0.008, t = 1.0); turnover ≈ 2 per month kills them,
+while profitability alone keeps a 0.7 net Sharpe. With ~400 stocks per month and ICs around
+0.01, hyperparameter selection is noise and combining signals dilutes the only useful one.
+
 **Main data limitation**: survivorship. Free sources have no prices for delisted firms:
 37% of index members lack usable prices at end-2009, 3% at end-2025. Measured by year and
 to be quantified against full-universe academic portfolios in phase 2.
