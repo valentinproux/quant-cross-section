@@ -11,6 +11,7 @@ Chaque biais est **mesuré**, pas seulement mentionné. Les chiffres sont rempli
 | Révisions des fondamentaux | SEC XBRL | Part des valeurs modifiées par un dépôt ultérieur (10-K/A, retraitement) | **Mesuré** (§6) |
 | Couverture XBRL | SEC XBRL | Part des entreprises sans tag clé, par année (attendue faible avant 2011) | **Mesuré** (§6) |
 | Révisions et arrondis des facteurs Fama-French | Kenneth French Data Library | Version CRSP figée, arrondi du taux sans risque | **Mesuré** (§5) |
+| Rendements de radiation absents | Yahoo | Cibles manquantes pour cause de radiation | **Mesuré** (§7) |
 | Snapshot des API SEC | SEC | Date de téléchargement conservée dans le cache (`data/raw/sec/<date>/`) | En place (étape 2) |
 
 ## 1. Identification ticker → CIK (mesure du 2026-11-30)
@@ -148,3 +149,31 @@ Fichiers : 5 facteurs (2x3) et momentum, quotidiens et mensuels, **version CRSP 
 | Flux opérationnel | 45 891 | 10,3 % | 6,1 % | 1,8 % |
 
 **Lecture.** Les postes du compte de résultat sont les plus révisés : 9 % des résultats opérationnels changent de plus de 1 %. Il s'agit surtout de **reclassements** (activités abandonnées, changements de présentation) repris dans les comparatifs des années suivantes, plus rarement de corrections d'erreurs. Une base « dernière valeur » remplacerait silencieusement les chiffres d'époque par ces versions ultérieures : c'est la fuite que la construction point-in-time évite.
+
+## 7. Panels (construction du 2026-11-30)
+
+**Panel mensuel** : 77 175 lignes, 576 tickers, 192 dates de formation (2009-12-31 → 2025-11-28). **Panel quotidien** : 1 697 669 lignes (2009-2025).
+
+**Couverture des features** (part des lignes renseignées) :
+
+| Année | Lignes/mois | Taille | B/M | Rentabilité | Investissement | Accruals | Momentum | Volatilité | **Toutes** |
+|---|---|---|---|---|---|---|---|---|---|
+| 2009 (déc.) | 315 | 80 % | 77 % | 5 % | 5 % | 5 % | 100 % | 100 % | **5 %** |
+| 2010 | 320 | 87 % | 84 % | 51 % | 67 % | 66 % | 100 % | 100 % | **50 %** |
+| 2011 | 326 | 96 % | 94 % | 74 % | 95 % | 94 % | 100 % | 100 % | **70 %** |
+| 2015 | 366 | 97 % | 94 % | 81 % | 100 % | 97 % | 100 % | 100 % | **76 %** |
+| 2020 | 438 | 97 % | 91 % | 81 % | 100 % | 98 % | 100 % | 100 % | **75 %** |
+| 2025 | 484 | 97 % | 90 % | 80 % | 100 % | 100 % | 100 % | 100 % | **76 %** |
+
+- **2010 est à moitié vide** côté comptable (XBRL obligatoire seulement depuis mi-2009). Recommandation : garder 2010 dans le panel (le momentum et la volatilité y sont complets), mais commencer l'**évaluation** des modèles qui utilisent des features comptables en **2011**.
+- **Rentabilité ≈ 80 %** : il faut le coût des ventes ou le résultat opérationnel. Les banques et assurances n'en ont pas.
+- **Taille et B/M ≈ 90-97 %** : le nombre d'actions manque surtout pour les sociétés à plusieurs classes d'actions, car companyfacts exclut les données par classe. Une capitalisation < 200 M$ est rejetée comme invraisemblable (cas Berkshire : actions A × cours B).
+
+**La cible n'est jamais manquante (100 %), et c'est un symptôme du biais de survie.** Les sociétés radiées n'ont aucun prix sur Yahoo : elles ne sont jamais dans le panel, donc on n'observe jamais une radiation en cours de mois. Dans une base complète (CRSP), une partie des titres a un **rendement de radiation**, souvent très négatif pour une faillite et positif pour un rachat. Nos portefeuilles ne le subissent jamais. L'effet sera estimé en comparant nos portefeuilles aux portefeuilles académiques construits sur l'univers complet.
+
+**Test de non-fuite par troncature** : sur 8 dates tirées au hasard (graine fixe), les features recalculées après suppression de toute donnée postérieure à la date de formation sont **identiques** (0 différence sur 3 390 lignes × 11 valeurs). Résultat dans `data/processed/truncation_check.csv`.
+
+**Nettoyages appliqués dans les features comptables** (mesurés sur les données) :
+- nombre d'actions : rejet des valeurs < 100 000 (filiales à 100 ou 1 000 actions, zéros) et des sauts d'un facteur > 10 par rapport à la médiane des 4 valeurs précédentes (erreurs d'unité ×1 000 ou ×1 000 000, 165 cas) ;
+- successions : les dépôts d'un prédécesseur postérieurs à la date de succession sont exclus (il dépose alors comme filiale : Medtronic Inc à 100 actions en 2015) ;
+- rentabilité : le coût des ventes est exigé, sinon on prend le résultat opérationnel (Exxon : CA − SG&A − intérêts ≈ CA donnait 2,19).

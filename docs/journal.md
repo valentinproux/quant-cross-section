@@ -147,3 +147,27 @@ Les essais de modèles y sont aussi consignés (registre anti-surapprentissage).
 **Question ouverte** : démarrer l'étude en 2011 plutôt qu'en 2010 ? À trancher avant la phase 2.
 
 **Prochaine étape** : assemblage des panels quotidien et mensuel (étape 8).
+
+## 2026-11-30 — Phase 1, étape 8 : panels quotidien et mensuel
+
+**Fait**
+- `qcs.features.market` : rendements mensuels (mois complets uniquement), momentum 12-1, reversal 1 mois, volatilité 3 mois.
+- `qcs.features.accounting` : B/M, rentabilité opérationnelle, croissance de l'actif, accruals, nombre d'actions nettoyé.
+- `qcs.features.panel` : entrées réunies dans `PanelInputs`, `truncate(inputs, t)`, panels quotidien et mensuel, cibles du mois t+1 (`target_ret`, `_excess`, `_mkt`, `target_rank`), test de troncature.
+- `python -m qcs.data.build_panels` (≈ 25 min) : 77 175 lignes mensuelles, 1,7 M lignes quotidiennes.
+- 12 nouveaux tests (87 au total), dont le test de troncature sur données construites.
+
+**Résultats**
+- Test de troncature sur les vraies données : 0 différence sur 8 dates.
+- Toutes les features présentes : 5 % (déc. 2009), 50 % (2010), 70-76 % (2011+).
+- Cible présente à 100 % : symptôme du biais de survie (aucune radiation observable).
+
+**Corrections trouvées en route**
+- Dépôts de filiale d'un prédécesseur après la succession (Medtronic Inc à 100 actions) : exclus.
+- Nombre d'actions : valeurs fictives et erreurs d'unité (165 sauts ×1 000 ou ×10⁶) : nettoyage point-in-time.
+- Rentabilité d'Exxon à 2,19 : le coût des ventes est maintenant exigé (repli : résultat opérationnel).
+- Berkshire : actions A × cours B ; capitalisation < 200 M$ rejetée.
+
+**Décision proposée** : panel conservé dès décembre 2009 ; évaluation des modèles à features comptables à partir de 2011.
+
+**Prochaine étape** : étape 9 (tests de cohérence des panels : rendements quotidiens vs mensuels, couverture minimale, sauts de prix), puis finalisation de `biais.md` (étape 10).

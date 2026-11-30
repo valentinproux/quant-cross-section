@@ -14,8 +14,9 @@ Sommaire
 8. [Étape 6 — les prix quotidiens, expliqués](#8-étape-6--les-prix-quotidiens-expliqués)
 9. [Étape 7 — les facteurs Fama-French, expliqués](#9-étape-7--les-facteurs-fama-french-expliqués)
 10. [Étape 4 — les fondamentaux comptables, expliqués](#10-étape-4--les-fondamentaux-comptables-expliqués)
-11. [Les commandes à connaître](#11-les-commandes-à-connaître)
-12. [Questions d'entretien que tu dois savoir traiter](#12-questions-dentretien-que-tu-dois-savoir-traiter)
+11. [Étape 8 — les panels et les features, expliqués](#11-étape-8--les-panels-et-les-features-expliqués)
+12. [Les commandes à connaître](#12-les-commandes-à-connaître)
+13. [Questions d'entretien que tu dois savoir traiter](#13-questions-dentretien-que-tu-dois-savoir-traiter)
 9. [Glossaire](#glossaire)
 
 ---
@@ -141,7 +142,7 @@ En résumé : la SEC est la source la plus sûre juridiquement. Pour les prix, o
 | 5. Extension LLM | Signal tiré des 10-K / 8-K | Mesurer le gain *au-delà* des facteurs connus |
 | 6. Rédaction | Rapport, README | Le livrable final |
 
-On en est à la **phase 1, étapes 1 à 7 faites** sur 10 (les étapes 3 et 5 ont été fusionnées).
+On en est à la **phase 1, étapes 1 à 8 faites** sur 10 (les étapes 3 et 5 ont été fusionnées).
 
 ---
 
@@ -518,7 +519,68 @@ On a ajouté `SalesRevenueGoodsNet` **après mesure** : 50 entreprises n'utilisa
 
 ---
 
-## 11. Les commandes à connaître
+## 11. Étape 8 — les panels et les features, expliqués
+
+Fichiers : `src/qcs/features/market.py`, `accounting.py`, `panel.py`, `src/qcs/data/build_panels.py`.
+
+### 11.1 Qu'est-ce qu'un panel ?
+Un **panel** est un tableau à deux dimensions : des dates × des actions. Chaque ligne = (date, action), avec ses colonnes (prix, features, cible). C'est le format d'entrée des modèles.
+- **Panel quotidien** (1,7 M lignes) : une ligne par séance et par membre de l'indice. Rendements, OHLC, volume. Base de la phase 3 (volatilité).
+- **Panel mensuel** (77 175 lignes) : une ligne par fin de mois et par membre. Les 8 features à la date t et les **cibles** du mois t+1. Base des phases 2 et 4 (rendements).
+
+### 11.2 La date de formation
+C'est le moment où l'on « décide » du portefeuille : la **dernière séance du mois t**. Toutes les features doivent être calculables avec ce qu'on savait à la clôture de ce jour-là. La **cible** est ce qu'on cherche à prédire : le rendement du mois t+1. Elle est rangée dans des colonnes `target_*`, pour qu'aucun modèle ne la prenne par erreur pour une feature.
+
+Quatre versions de la cible :
+- `target_ret` : rendement total du mois suivant ;
+- `target_ret_excess` : moins le taux sans risque ;
+- `target_ret_mkt` : moins le marché (ce qui reste après le mouvement général) ;
+- `target_rank` : rang du rendement parmi toutes les actions du mois, entre 0 et 1. En cross-section, c'est souvent la meilleure cible, car on cherche à **classer**, pas à prédire le niveau du marché.
+
+### 11.3 Les features, une par une
+| Feature | Calcul | L'idée économique |
+|---|---|---|
+| `size` | log(cours réel × nombre d'actions) | Les petites capitalisations ont historiquement rapporté plus |
+| `book_to_market` | capitaux propres / capitalisation | Les actions « bon marché » (value) ont historiquement rapporté plus |
+| `op_profitability` | (CA − coût des ventes − SG&A − intérêts) / capitaux propres | Les entreprises rentables sont sous-évaluées |
+| `asset_growth` | actif / actif de l'exercice précédent − 1 | Les entreprises qui grossissent vite déçoivent ensuite |
+| `accruals` | (bénéfice − flux de trésorerie) / actif moyen | Un bénéfice non encaissé est de moindre qualité |
+| `momentum_12_1` | rendement des mois t−11 à t−1 | Les gagnantes continuent de gagner |
+| `reversal_1m` | rendement du mois t | À court terme, l'inverse : rechute |
+| `volatility_3m` | écart-type des rendements quotidiens sur 63 séances | Les actions calmes rapportent étonnamment plus (*low-vol*) |
+
+**Pourquoi le log de la taille ?** Les capitalisations vont de 1 à 3 000 Md$. Le logarithme ramène cette échelle énorme à quelque chose de régulier (22 à 27), plus facile à utiliser pour un modèle.
+
+**Pourquoi un mois incomplet donne une valeur manquante ?** Si une action entre en bourse le 15 du mois, son « rendement du mois » ne couvrirait que 2 semaines. Le comparer aux autres serait trompeur. Mieux vaut une valeur manquante qu'un chiffre faux.
+
+### 11.4 Les corrections trouvées en construisant
+En calculant les features sur les vraies données, quatre problèmes sont apparus :
+1. **Des nombres d'actions absurdes** (moyenne de 900 milliards). Ce sont des erreurs de saisie XBRL : 165 valeurs multipliées par 1 000 ou 1 000 000, puis corrigées au dépôt suivant, et des valeurs fictives (0, 100, 1 000). Correction : on rejette ce qui s'écarte d'un facteur 10 de la médiane des 4 valeurs **précédentes**. Seulement le passé, donc pas de fuite.
+2. **Des dépôts de filiale.** Après une succession, l'ancienne société continue parfois de déposer comme filiale à 100 % (Medtronic Inc : 100 actions en 2015). On ne garde un prédécesseur que pour ses dépôts **antérieurs** à la succession.
+3. **La rentabilité d'Exxon à 2,19.** Son vrai coût (les achats de pétrole) porte une étiquette sectorielle. Le calcul ne retirait que les frais généraux et les intérêts. On exige désormais le coût des ventes ; à défaut, on prend le résultat opérationnel.
+4. **Berkshire Hathaway** : le nombre d'actions de classe A multiplié par le cours de l'action B donnait 122 M$ de capitalisation. Une capitalisation inférieure à 200 M$ est invraisemblable pour un membre du S&P 500 : elle est rejetée.
+
+**La leçon** : regarder les distributions (minimum, médiane, maximum, percentiles) de chaque feature est le contrôle le plus rentable qui soit. Les erreurs sautent aux yeux.
+
+### 11.5 Le test de troncature : la preuve qu'il n'y a pas de fuite
+L'idée est simple et très puissante :
+1. on calcule les features à la date t avec **toutes** les données ;
+2. on supprime **tout ce qui est postérieur à t** (prix, dépôts, compositions de l'indice) et on recalcule ;
+3. les deux résultats doivent être **strictement identiques**.
+
+Si une feature regardait le futur, même d'un jour, elle changerait à l'étape 2. Résultat sur 8 dates tirées au hasard : **0 différence** sur 3 390 lignes × 11 valeurs. C'est la meilleure réponse à la question « comment savez-vous qu'il n'y a pas de fuite ? ».
+
+**Ce que ce test ne couvre pas, et pourquoi c'est assumé.** La table ticker → CIK et le statut des séries de prix utilisent de l'information postérieure (la liste SEC actuelle, l'historique effacé par Yahoo). Ils servent à *identifier* les sociétés, pas à prédire. Ce n'est donc pas une fuite dans les features, mais une **sélection de l'échantillon** : le biais de survie.
+
+### 11.6 Le biais de survie, vu depuis la cible
+La cible est présente **dans 100 % des cas**. On pourrait s'en réjouir, à tort. Dans une base complète, certaines actions sont radiées en cours de mois (faillite, rachat), avec un **rendement de radiation** (souvent −30 % à −100 % pour une faillite). Chez nous, ces sociétés n'ont aucun prix sur Yahoo : elles ne sont jamais dans le panel. Nos portefeuilles n'encaissent donc jamais ces pertes. C'est le biais de survie, vu sous un autre angle.
+
+### 11.7 Démarrer en 2010 ou en 2011 ?
+En 2010, seule la moitié des lignes a toutes les features (les comptes annuels XBRL commencent à peine). À partir de 2011 : 70 à 76 %. Recommandation : garder 2010 dans le panel, puisque momentum et volatilité y sont complets, mais **évaluer** les modèles qui utilisent des features comptables à partir de 2011.
+
+---
+
+## 12. Les commandes à connaître
 
 Activer l'environnement (à faire à chaque nouveau terminal) :
 ```bash
@@ -556,6 +618,10 @@ Construire les fondamentaux point-in-time :
 ```bash
 python -m qcs.data.build_fundamentals
 ```
+Construire les panels (≈ 25 min) :
+```bash
+python -m qcs.data.build_panels
+```
 Essayer le client à la main :
 ```bash
 python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); print(list(c.companyfacts(320193)['facts']['us-gaap'])[:10])"
@@ -563,7 +629,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 
 ---
 
-## 12. Questions d'entretien que tu dois savoir traiter
+## 13. Questions d'entretien que tu dois savoir traiter
 
 1. **« Comment évitez-vous le look-ahead bias sur les fondamentaux ? »** On date chaque valeur par sa date de dépôt (`filed`) et non par sa fin de période, et on garde la première version publiée, pas la version révisée.
 2. **« Votre univers a-t-il un biais de survie ? »** Oui, en partie : composition historique du S&P 500, mais prix manquants pour certaines sociétés retirées. On le mesure par année dans `docs/biais.md` et on teste la sensibilité des résultats.
@@ -576,6 +642,8 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 9. **« Utilisez-vous le taux sans risque quotidien de French tel quel ? »** Non : il est arrondi à 0,01 % et ne prend que trois valeurs. On le recalcule à partir du taux mensuel, connu dès le début du mois, donc sans fuite.
 10. **« Comment gérez-vous les retraitements comptables ? »** On garde toutes les versions de chaque chiffre avec leur date de dépôt, et on répond à « que savait-on le jour t » avec la version la plus récente *disponible à t*. Exemple : le bénéfice 2008 d'Apple vaut 4,83 Md$ jusqu'au 25/01/2010, puis 6,12 Md$.
 11. **« Que faites-vous quand une entreprise change de structure juridique (Google → Alphabet) ? »** Une table de successions sourcée découpe la période au formulaire 8-K12B. Pour une date donnée, on cherche dans l'union des dépôts du prédécesseur et du successeur, tous publics à leur date.
+12. **« Comment prouvez-vous l'absence de fuite d'information ? »** Par un test de troncature : on recalcule les features à la date t après avoir supprimé toutes les données postérieures à t, et on vérifie qu'elles sont identiques. Sur 8 dates tirées au hasard : 0 différence.
+13. **« Votre cible est-elle biaisée ? »** Oui : les sociétés radiées n'ont pas de prix gratuits, donc on n'observe jamais de rendement de radiation (souvent très négatif). Nos résultats sont donc probablement optimistes ; on l'estime en comparant aux portefeuilles académiques construits sur l'univers complet.
 
 ---
 
@@ -600,6 +668,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Composer (des rendements)** — Enchaîner des rendements en les multipliant : (1 + r₁)(1 + r₂)… − 1. Les gains se réinvestissent, d'où le produit et non la somme.
 **Corrélation** — Mesure (de −1 à 1) de la tendance de deux séries à bouger ensemble.
 **Comparatif** — Chiffre d'une année passée repris dans un rapport plus récent, pour comparaison.
+**Cible (target)** — Ce que le modèle cherche à prédire ; ici, le rendement du mois suivant.
 **Commit (figer un)** — Télécharger une source à une version précise (identifiée par son SHA) pour garantir la reproductibilité.
 **Capitaux propres (book equity)** — Actif − dettes : ce qui revient aux actionnaires selon les comptes.
 **Commit** — Version enregistrée du code dans git, avec un message.
@@ -608,6 +677,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Deflated Sharpe ratio** — Sharpe corrigé du nombre de stratégies essayées.
 **Dépendance** — Bibliothèque externe dont le code a besoin.
 **EDGAR** — Base publique des dépôts de la SEC.
+**Date de formation** — Moment où l'on construit le portefeuille (dernière séance du mois) ; les features n'utilisent que l'information connue à cet instant.
 **Détachement (ex-date)** — Jour où l'action cote sans le droit au dividende : son cours baisse d'environ le montant versé.
 **ETF** — Fonds coté en bourse qui réplique un indice (SPY réplique le S&P 500).
 **Étiquette de repli** — Étiquette XBRL utilisée quand l'étiquette préférée est absente.
@@ -639,6 +709,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Neutre au marché** — Portefeuille dont le rendement ne dépend pas de la direction du marché (bêta ≈ 0).
 **OHLC** — *Open, High, Low, Close* : prix d'ouverture, plus haut, plus bas et clôture.
 **Paquet (Python)** — Dossier de code importable.
+**Panel** — Tableau dates × actions : une ligne par (date, action).
 **Parquet** — Format de fichier en colonnes, compact et rapide pour les tableaux.
 **Point de base (pb)** — 0,01 %.
 **Point-in-time** — Reconstruction de l'information telle qu'elle était connue à chaque date.
@@ -646,7 +717,10 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **QLIKE** — Fonction de perte pour évaluer les prévisions de volatilité, robuste au bruit.
 **Rate limiter** — Mécanisme qui plafonne le nombre de requêtes par unité de temps.
 **Retry** — Nouvelle tentative après un échec.
+**Rachat d'actions (buyback)** — L'entreprise rachète ses propres actions, ce qui réduit ses capitaux propres.
+**Rang cross-sectionnel** — Position d'une action parmi toutes celles de la même date, ramenée entre 0 et 1.
 **Refactoring** — Réorganiser le code sans changer son comportement, sous la protection des tests.
+**Rendement de radiation (delisting return)** — Rendement d'une action le mois où elle quitte la cote ; absent des données gratuites.
 **Rendement total** — Variation de cours + dividendes reçus, rapportée au cours de la veille.
 **Rendement en excès** — Rendement moins taux sans risque : la rémunération du risque pris.
 **Reclassement** — Changement de présentation des comptes passés (activité abandonnée, nouvelle ventilation) sans erreur d'origine.
@@ -660,6 +734,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Surapprentissage** — Modèle qui apprend le bruit des données d'entraînement.
 **Test (unitaire)** — Fonction qui vérifie automatiquement un comportement du code.
 **Taux sans risque (RF)** — Rendement d'un placement sans risque de défaut ; ici, un bon du Trésor américain à 1 mois.
+**Test de troncature** — Recalculer une feature après avoir supprimé toutes les données postérieures à sa date : si elle change, elle regarde le futur.
 **Thread-safe** — Qui fonctionne correctement même avec plusieurs fils d'exécution en parallèle.
 **Ticker** — Symbole boursier (AAPL). Il peut changer ou être réutilisé.
 **Succession de CIK** — Même action, nouvelle entité juridique déclarante (Google Inc → Alphabet).
@@ -672,5 +747,6 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Vintage (version)** — Version d'une base de données révisée dans le temps (ici, la version CRSP des facteurs).
 **Volatilité** — Ampleur des variations de prix (écart-type des rendements).
 **Walk-forward** — Validation où l'on entraîne sur le passé et teste sur la période suivante, en avançant dans le temps.
+**Winsorisation** — Ramener les valeurs extrêmes à un seuil (par exemple le 1er et le 99e percentile) pour limiter leur influence.
 **XBRL** — Format où chaque chiffre d'un rapport financier est étiqueté pour les machines.
 **YAML** — Format texte lisible pour les fichiers de configuration.
