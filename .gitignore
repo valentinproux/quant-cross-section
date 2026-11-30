@@ -1,0 +1,22 @@
+# Données : jamais commitées (taille + conditions d'utilisation des sources).
+data/raw/*
+data/interim/*
+data/processed/*
+!data/**/.gitkeep
+
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Notebooks / OS
+.ipynb_checkpoints/
+.DS_Store

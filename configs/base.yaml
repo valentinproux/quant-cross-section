@@ -1,0 +1,20 @@
+project:
+  seed: 42
+
+# Période d'étude (bornes incluses).
+period:
+  start: 2010-01-01
+  end: 2025-12-31
+
+# Chemins relatifs à la racine du dépôt.
+paths:
+  raw: data/raw
+  interim: data/interim
+  processed: data/processed
+
+sec:
+  # Limite SEC : 10 req/s. On garde une marge pour ne jamais être bloqué.
+  max_requests_per_second: 8
+  timeout_seconds: 30
+  max_retries: 5
+  backoff_base_seconds: 1.0
