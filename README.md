@@ -6,6 +6,7 @@ Library, Open Source Asset Pricing), with strict point-in-time construction.
 
 Research questions and methodology: see [`CADRAGE.md`](CADRAGE.md).
 Data biases and their measurement: see [`docs/biais.md`](docs/biais.md).
+Plain-language guide to the project and every concept (FR): see [`docs/guide.md`](docs/guide.md).
 
 > Work in progress — phase 1 (data pipeline).
 
