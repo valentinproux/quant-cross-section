@@ -10,8 +10,9 @@ Sommaire
 4. [Le plan du projet (les 6 phases)](#4-le-plan-du-projet-les-6-phases)
 5. [Étape 1 — la structure du dépôt, expliquée](#5-étape-1--la-structure-du-dépôt-expliquée)
 6. [Étape 2 — le client SEC, expliqué](#6-étape-2--le-client-sec-expliqué)
-7. [Les commandes à connaître](#7-les-commandes-à-connaître)
-8. [Questions d'entretien que tu dois savoir traiter](#8-questions-dentretien-que-tu-dois-savoir-traiter)
+7. [Étapes 3 et 5 — l'univers et les identifiants, expliqués](#7-étapes-3-et-5--lunivers-et-les-identifiants-expliqués)
+8. [Les commandes à connaître](#8-les-commandes-à-connaître)
+9. [Questions d'entretien que tu dois savoir traiter](#9-questions-dentretien-que-tu-dois-savoir-traiter)
 9. [Glossaire](#glossaire)
 
 ---
@@ -110,6 +111,20 @@ Contrainte du projet : **zéro donnée payante**. Les pros utilisent CRSP et Com
 - Depuis 2009-2011, les chiffres sont aussi déposés en **XBRL** : un format où chaque nombre est étiqueté (`us-gaap:Revenues`, `us-gaap:NetIncomeLoss`…). L'API `companyfacts` renvoie, pour une entreprise, tous ses chiffres XBRL. Chaque valeur porte sa date de fin de période (`end`), sa date de dépôt (`filed`) et le numéro du dépôt (`accn`).
 - Chaque entreprise a un **CIK** (*Central Index Key*), un identifiant fixe. Le ticker, lui, peut changer (Facebook : FB → META) ou être réutilisé par une autre société. C'est pour ça qu'on raisonne en CIK.
 
+### Est-ce légal d'utiliser ces données ?
+*(Résumé pratique, pas un avis juridique.)*
+
+| Source | Statut | Ce qu'on a le droit de faire |
+|---|---|---|
+| **SEC EDGAR** | Données publiques du gouvernement américain. Les œuvres du gouvernement fédéral ne sont pas protégées par le droit d'auteur aux États-Unis, et les dépôts sont des documents publics. | Télécharger, analyser, publier des résultats, y compris en usage commercial. **Condition** : respecter la *fair access policy* de la SEC (User-Agent déclaré, ≤ 10 requêtes/s). Le non-respect n'est pas illégal, mais il fait bloquer ton IP. |
+| **Kenneth French Data Library** | Mise à disposition gratuite par un chercheur. | Usage libre en recherche ; citer la source. |
+| **Open Source Asset Pricing** | Données et code open source. | Usage libre ; citer Chen & Zimmermann. |
+| **Listes S&P 500 sur GitHub** | Dépend de la licence de chaque dépôt. | Vérifier la licence avant usage ; la marque « S&P 500 » appartient à S&P Dow Jones Indices, mais citer la composition de l'indice dans une étude ne pose pas de problème. |
+| **Yahoo Finance** | **Zone grise.** Il n'y a pas d'API officielle, et les conditions d'utilisation interdisent la redistribution et l'usage commercial. `yfinance` est une bibliothèque non officielle. | Usage personnel de recherche toléré en pratique. **Ne jamais republier les prix** (c'est pour ça que `data/` est hors de git). On publie seulement des résultats agrégés (Sharpe, graphiques). |
+| **Stooq** | Téléchargement gratuit, usage personnel. | Même prudence que Yahoo : pas de redistribution. |
+
+En résumé : la SEC est la source la plus sûre juridiquement. Pour les prix, on garde les données pour soi et on ne publie que des résultats.
+
 ---
 
 ## 4. Le plan du projet (les 6 phases)
@@ -123,7 +138,7 @@ Contrainte du projet : **zéro donnée payante**. Les pros utilisent CRSP et Com
 | 5. Extension LLM | Signal tiré des 10-K / 8-K | Mesurer le gain *au-delà* des facteurs connus |
 | 6. Rédaction | Rapport, README | Le livrable final |
 
-On en est à la **phase 1, étapes 1 et 2 faites** sur 10.
+On en est à la **phase 1, étapes 1, 2, 3 et 5 faites** sur 10 (les étapes 3 et 5 ont été fusionnées).
 
 ---
 
@@ -209,7 +224,8 @@ Fichier : `src/qcs/data/sec_client.py`. Rôle : **télécharger** des fichiers J
   - `429` = trop de requêtes, ralentis ;
   - `5xx` = erreur côté serveur.
 - **JSON** : format texte de données structurées (`{"cik": 320193, "name": "Apple"}`).
-- **Header** : information jointe à la requête. Le header **User-Agent** dit qui fait la requête.
+- **Header** : information jointe à la requête. Le header **Univers** — Ensemble des titres éligibles à une date donnée.
+**User-Agent** dit qui fait la requête.
 
 ### 6.2 Les règles de la SEC et comment on les respecte
 | Règle SEC | Ce que fait le client |
@@ -269,7 +285,61 @@ Un test réel existe (`@pytest.mark.network`). Il est désactivé par défaut et
 
 ---
 
-## 7. Les commandes à connaître
+## 7. Étapes 3 et 5 — l'univers et les identifiants, expliqués
+
+Fichiers : `src/qcs/data/universe.py`, `src/qcs/data/identifiers.py`, `src/qcs/data/build_identifiers.py`, `configs/ticker_overrides.csv`.
+
+### 7.1 Pourquoi ces deux étapes ensemble
+- L'**univers** = la liste des actions qu'on a le droit de traiter à chaque date. Ici : les membres du S&P 500 **à cette date-là**, pas ceux d'aujourd'hui (sinon, biais de survie).
+- Les **identifiants** = la traduction ticker → CIK, nécessaire pour relier l'univers et les prix (indexés par ticker) aux fondamentaux SEC (indexés par CIK).
+
+On ne peut pas savoir quels tickers traduire tant qu'on n'a pas la liste historique : d'où la fusion.
+
+### 7.2 La source de l'univers
+Dépôt GitHub `fja05680/sp500` (licence MIT). Le fichier contient une ligne par **date de changement** de composition, avec la liste des tickers en vigueur :
+```
+2010-01-04,"A,AA,AAPL,ABC,..."
+```
+**Figer le commit.** Un dépôt GitHub évolue : l'auteur corrige et ajoute des lignes. On télécharge le fichier à une version précise (le *commit* `a2430f2…`, identifiant unique d'une version). Résultat : dans un an, le pipeline produira exactement le même univers. Pour mettre à jour, on change volontairement le commit dans `configs/base.yaml`, et c'est tracé dans git.
+
+### 7.3 Du format « large » au format « long », puis aux intervalles
+- **Format large** : une ligne par date, tous les tickers dans une cellule. Pratique à stocker, pénible à analyser.
+- **Format long** : une ligne par couple (date, ticker). C'est le format « tidy » : chaque ligne est une observation. Filtrer, compter et joindre devient simple.
+- **Intervalles d'appartenance** : pour chaque ticker, « membre du … au … ». On les note **[start, end)**, un intervalle *semi-ouvert* : `start` inclus, `end` exclu. `end` est la première date où le ticker n'est plus dans la liste.
+
+**Pourquoi semi-ouvert ?** Deux intervalles consécutifs `[a, b)` et `[b, c)` se touchent sans se chevaucher : le jour `b` appartient à un seul des deux. C'est la convention standard pour éviter les erreurs « off-by-one » (décalage d'un jour).
+
+Un ticker peut avoir plusieurs intervalles s'il sort puis revient dans l'indice (AMD, par exemple).
+
+### 7.4 `members_on(date)` : l'univers sans fuite
+Elle renvoie la composition du **dernier snapshot daté au plus tard ce jour-là**. Elle ne regarde jamais un snapshot postérieur. Le test `test_members_on_uses_only_past_snapshots` le vérifie : la veille d'un changement, l'ancienne composition s'applique.
+
+### 7.5 La traduction ticker → CIK, en trois niveaux
+Pour chaque intervalle (ticker, start, end) :
+1. **Correction manuelle** (`configs/ticker_overrides.csv`) si elle existe. Chaque ligne **doit citer sa source**, sinon le chargement échoue.
+2. Sinon, **le CIK qui porte ce ticker aujourd'hui** (fichier SEC `company_tickers.json`)… **à condition** que cette entreprise ait déposé un 10-K ou un 10-Q pendant l'intervalle (à 120 jours près).
+3. Sinon, statut **unresolved** : l'intervalle est gardé et compté, jamais supprimé.
+
+**Pourquoi la condition du point 2 ? Les tickers réutilisés.** Quand une société disparaît, son ticker est libéré et peut être repris. Exemple réel trouvé par le pipeline : `S` était Sprint jusqu'en 2013 ; aujourd'hui `S` est SentinelOne. Sans contrôle, on aurait associé les comptes de SentinelOne à Sprint. Le contrôle est simple : SentinelOne n'a déposé aucun rapport avant 2021, donc il ne peut pas être le `S` de 2005-2013. Les 29 rejets du pipeline sont tous de ce type (Anadarko/ARKO, ancien et nouveau SanDisk, Dow Chemical/Dow Inc…).
+
+**Pourquoi 120 jours de marge ?** Un 10-Q est déposé jusqu'à environ 45 jours après la fin du trimestre (90 jours pour un 10-K). Une société restée deux mois dans l'indice peut n'avoir rien déposé *pendant* ces deux mois.
+
+**Pourquoi les pages supplémentaires de `submissions` ?** Le fichier principal ne contient que les ~1 000 dépôts les plus récents. Pour une grande société qui dépose beaucoup de formulaires 4 (transactions des dirigeants), cela ne couvre parfois que 2 ou 3 ans. Le reste est dans des pages annexes, qu'on ne télécharge que si elles couvrent notre fenêtre.
+
+### 7.6 Le résultat : une mesure du biais de survie
+Part des membres de l'indice dont on connaît le CIK : **64 % en 2009 → 98 % en 2025**. Plus on remonte, plus il manque de sociétés, parce que les manquantes sont celles qui ont disparu. C'est exactement le biais de survie, mesuré ici pour la première fois (détails dans `docs/biais.md`).
+
+**Le piège à éviter** : utiliser la liste SEC actuelle pour *choisir* l'univers. On ne garderait alors que les survivants, en silence. Ici, elle sert seulement à *identifier* ; les non-résolus restent dans l'univers avec un CIK vide.
+
+### 7.7 Un défaut de la source découvert en route
+La liste contient `AABA` dès 2015, alors que Yahoo cotait encore sous `YHOO` (le ticker `AABA` date de 2017). Une partie des tickers a donc été renommée après coup. Les dates d'appartenance restent justes, mais il faudra en tenir compte pour aller chercher les prix. C'est noté dans `docs/biais.md` : on documente les défauts au lieu de les cacher.
+
+### 7.8 Les tests ajoutés
+Normalisation des tickers, format long, refus des dates en double, intervalles semi-ouverts avec sortie et retour, `members_on` sans fuite, rejet d'un ticker réutilisé, acceptation d'un ticker valide, conservation des non-résolus, priorité et source obligatoire des corrections manuelles, `ticker_to_cik` à deux époques pour un même ticker (`AAL`), refus des chevauchements, calcul de couverture.
+
+---
+
+## 8. Les commandes à connaître
 
 Activer l'environnement (à faire à chaque nouveau terminal) :
 ```bash
@@ -291,6 +361,10 @@ Voir l'historique git :
 ```bash
 git log --oneline
 ```
+Construire l'univers et la table d'identifiants :
+```bash
+python -m qcs.data.build_identifiers
+```
 Essayer le client à la main :
 ```bash
 python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); print(list(c.companyfacts(320193)['facts']['us-gaap'])[:10])"
@@ -298,7 +372,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 
 ---
 
-## 8. Questions d'entretien que tu dois savoir traiter
+## 9. Questions d'entretien que tu dois savoir traiter
 
 1. **« Comment évitez-vous le look-ahead bias sur les fondamentaux ? »** On date chaque valeur par sa date de dépôt (`filed`) et non par sa fin de période, et on garde la première version publiée, pas la version révisée.
 2. **« Votre univers a-t-il un biais de survie ? »** Oui, en partie : composition historique du S&P 500, mais prix manquants pour certaines sociétés retirées. On le mesure par année dans `docs/biais.md` et on teste la sensibilité des résultats.
@@ -324,6 +398,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Cache** — Copie locale d'une donnée pour ne pas la retélécharger.
 **Capitalisation** — Prix de l'action × nombre d'actions.
 **CIK** — *Central Index Key* : identifiant permanent d'une entreprise à la SEC.
+**Commit (figer un)** — Télécharger une source à une version précise (identifiée par son SHA) pour garantir la reproductibilité.
 **Commit** — Version enregistrée du code dans git, avec un message.
 **Cross-section (coupe transversale)** — Toutes les actions à une même date.
 **Dataclass** — Classe Python qui sert à ranger des champs nommés.
@@ -337,11 +412,13 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Feature** — Variable d'entrée d'un modèle.
 **`filed`** — Date de dépôt d'un document à la SEC = date de disponibilité publique.
 **GARCH** — Modèle économétrique de la volatilité, qui dépend des chocs et de la volatilité passés.
+**Format long / large** — Long : une ligne par observation (date, ticker). Large : une ligne par date, plusieurs valeurs par ligne.
 **Hash (sha256)** — Empreinte numérique unique d'un fichier.
 **HAR** — Modèle de volatilité qui combine les volatilités passées sur 1 jour, 1 semaine et 1 mois.
 **Header HTTP** — Information jointe à une requête web.
 **IC (Information Coefficient)** — Corrélation de rang entre prédictions et rendements réalisés.
 **JSON** — Format texte de données structurées.
+**Intervalle semi-ouvert [a, b)** — Contient a, exclut b. Deux intervalles consécutifs ne se chevauchent jamais.
 **Linter** — Outil qui analyse le code pour trouver erreurs et problèmes de style.
 **Long-short** — Acheter les meilleures actions et vendre à découvert les pires.
 **Look-ahead bias** — Utiliser une information qui n'était pas encore disponible.
@@ -367,7 +444,9 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Test (unitaire)** — Fonction qui vérifie automatiquement un comportement du code.
 **Thread-safe** — Qui fonctionne correctement même avec plusieurs fils d'exécution en parallèle.
 **Ticker** — Symbole boursier (AAPL). Il peut changer ou être réutilisé.
+**Ticker réutilisé** — Ticker libéré par une société disparue puis attribué à une autre (S : Sprint → SentinelOne).
 **Turnover** — Part du portefeuille renouvelée à chaque rééquilibrage.
+**Univers** — Ensemble des titres éligibles à une date donnée.
 **User-Agent** — Header qui identifie l'auteur d'une requête web.
 **Volatilité** — Ampleur des variations de prix (écart-type des rendements).
 **Walk-forward** — Validation où l'on entraîne sur le passé et teste sur la période suivante, en avançant dans le temps.

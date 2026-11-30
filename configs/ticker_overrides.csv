@@ -1,0 +1,6 @@
+# Corrections manuelles ticker -> CIK pour les intervalles d'appartenance au S&P 500
+# que la correspondance SEC actuelle ne résout pas (sociétés rachetées, en faillite, renommées).
+# ticker : tel qu'il figure dans la liste historique (normalisé BRK.B -> BRK-B)
+# start  : date de début de l'intervalle (voir data/interim/identifiers/unresolved.csv)
+# source : obligatoire — URL EDGAR ou document qui prouve la correspondance
+ticker,start,cik,source

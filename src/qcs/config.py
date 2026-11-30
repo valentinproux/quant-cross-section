@@ -48,11 +48,25 @@ class SecConfig:
 
 
 @dataclass(frozen=True)
+class UniverseConfig:
+    """Source de la composition historique du S&P 500, figée à un commit précis."""
+
+    repo: str
+    commit: str
+    file: str
+
+    def __post_init__(self) -> None:
+        if len(self.commit) != 40:
+            raise ValueError("universe.commit doit être un SHA git complet (40 caractères)")
+
+
+@dataclass(frozen=True)
 class Config:
     seed: int
     period: PeriodConfig
     paths: PathsConfig
     sec: SecConfig
+    universe: UniverseConfig
 
 
 def _resolve(path: str, root: Path) -> Path:
@@ -74,4 +88,5 @@ def load_config(path: Path | str = DEFAULT_CONFIG, root: Path = PROJECT_ROOT) ->
         period=PeriodConfig(**raw["period"]),
         paths=PathsConfig(**{k: _resolve(v, root) for k, v in raw["paths"].items()}),
         sec=SecConfig(**raw["sec"]),
+        universe=UniverseConfig(**raw["universe"]),
     )

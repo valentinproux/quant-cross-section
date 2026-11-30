@@ -35,3 +35,25 @@ Les essais de modèles y sont aussi consignés (registre anti-surapprentissage).
 **Risque de fuite signalé (étape 4)** : ne pas utiliser l'API `frames` ni une déduplication « dernière valeur », qui renvoient des chiffres révisés après coup. Le point-in-time sera reconstruit entrée par entrée, à partir de `filed` et `accn`.
 
 **Prochaine étape** : table d'identifiants CIK ↔ tickers dans le temps (étape 3).
+
+## 2026-11-30 — Phase 1, étapes 3 + 5 : univers S&P 500 et identifiants
+
+**Fait**
+- `qcs.data.universe` : téléchargement de la composition historique du S&P 500 (fja05680/sp500, MIT, figée au commit `a2430f2`), format long (date, ticker), intervalles d'appartenance [start, end), `members_on(date)` sans fuite.
+- `qcs.data.identifiers` : table ticker → CIK par intervalle, avec validation par les dépôts 10-K/10-Q pendant l'intervalle, des corrections manuelles sourcées (`configs/ticker_overrides.csv`) et un rapport de couverture.
+- `python -m qcs.data.build_identifiers` : pipeline complet (≈ 6 min au premier lancement, puis tout vient du cache).
+- 16 nouveaux tests (36 au total).
+
+**Résultats**
+- 877 intervalles dans la fenêtre 2009 → 2025 : 604 résolus, 29 rejetés (tickers réutilisés), 244 non résolus.
+- Couverture : 64 % des membres en 2009 → 98 % en 2025 (signature du biais de survie, voir `docs/biais.md`).
+
+**Décisions**
+- Étapes 3 et 5 fusionnées : impossible de savoir quels tickers traduire sans l'univers.
+- Intervalles recalculés depuis la donnée brute plutôt que repris du fichier dérivé du dépôt source.
+- La correspondance SEC actuelle sert à *identifier* les sociétés, jamais à *choisir* l'univers.
+- Fenêtre d'étude élargie d'un an avant 2010 (historique nécessaire au momentum 12-1).
+
+**Constaté** : la liste source contient des tickers renommés après coup (`AABA` dès 2015 au lieu de `YHOO`).
+
+**Prochaine étape** : résoudre les 273 intervalles restants (méthode à choisir), puis les fondamentaux XBRL (étape 4).
