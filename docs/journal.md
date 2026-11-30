@@ -192,3 +192,79 @@ Les essais de modèles y sont aussi consignés (registre anti-surapprentissage).
 **Critère de fin de phase 1 atteint** : panels quotidien et mensuel validés par des tests de non-fuite.
 
 **Prochaine étape** : phase 2. Baselines rendements (ridge, LightGBM), moteur de backtest avec coûts, portefeuilles par déciles puis optimisés, comparaison aux portefeuilles French / Open Source Asset Pricing pour estimer le biais de survie.
+
+## 2026-11-30 — Phase 2A : PRÉ-INSCRIPTION des attentes (écrite avant tout calcul de performance)
+
+Aucun rendement de stratégie n'a encore été calculé sur nos données. Ces attentes viennent de la littérature (anomalies sur grandes capitalisations, 2010-2025) et servent de référence : on les comparera aux résultats sans les modifier.
+
+**Protocole figé**
+- Univers : panel mensuel, dates de formation de 2011-01 à 2025-11 (`period.evaluation_start`).
+- Signal : rang transversal de chaque feature, avec le signe de la littérature (long le haut du rang).
+- Portefeuilles : long-short décile 10 − décile 1, pondération égale et par capitalisation ; rééquilibrage mensuel à la clôture de la date de formation ; coûts de 0, 10, 20 et 30 pb par unité de rotation ; robustesse : exécution décalée d'une séance.
+- Mesures : IC de rang (t de Newey-West, 6 retards), Sharpe annualisé, alpha Fama-French 5 + momentum, perte maximale, rotation.
+
+**Signes retenus** (long = le côté supposé gagnant) : petite taille (−size), value (+B/M), rentabilité (+), faible investissement (−asset growth), faibles accruals (−), momentum (+), reversal (−rendement du mois), faible volatilité (−).
+
+**Attentes (S&P 500, 2011-2025)**
+1. **Value** : nulle ou négative (« décennie perdue » 2010-2020, rebond partiel en 2022).
+2. **Taille** (petites − grandes au sein du S&P 500) : négative (domination des méga-capitalisations 2015-2025).
+3. **Momentum** : faiblement positif, très volatil.
+4. **Rentabilité** : positive (la « qualité » a fonctionné).
+5. **Investissement** et **accruals** : faiblement positifs ou nuls.
+6. **Reversal 1 mois** : faiblement positif brut, **détruit par les coûts** (rotation la plus élevée).
+7. **Faible volatilité** : nulle ou négative (rallyes des valeurs technologiques à fort bêta en 2020-2021 et 2023-2024).
+8. **Amplitude** : |IC moyen| < 0,03 pour la plupart des signaux ; aucun Sharpe net > 0,5 attendu.
+9. **Biais de survie** : nos facteurs maison feront mieux que les jambes « grandes capitalisations » des facteurs French correspondants (univers complet, radiations comprises).
+
+## 2026-11-30 — Phase 2A : résultats (confrontés à la pré-inscription)
+
+**Fait**
+- `qcs.features.preprocess` : rangs transversaux centrés, signes de la littérature.
+- `qcs.backtest.engine` : portefeuilles par quantiles, rendements de détention entre deux exécutions (standard ou décalée d'une séance), rotation après dérive, coûts.
+- `qcs.backtest.metrics` : IC de rang, t de Newey-West, Sharpe, perte maximale, alpha FF5 + momentum, Sharpe dégonflé.
+- `qcs.backtest.registry` : registre des essais en ajout seul (`results/registry.jsonl`). 16 essais inscrits avant calcul.
+- Contrôle : la détention standard redonne exactement `target_ret` (73 018 lignes, écart 0).
+- 16 nouveaux tests (104 au total).
+
+**Les 8 signaux** (long-short décile 10 − décile 1, 2011-01 → 2025-11, 179 mois)
+
+| Signal | IC (t) | Sharpe brut EW / VW | Sharpe net 20 pb EW / VW | Alpha VW (t) | Rotation | DSR max |
+|---|---|---|---|---|---|---|
+| Taille (petites) | −0,002 (−0,2) | +0,04 / −0,11 | −0,02 / −0,16 | −0,8 % (−0,3) | 0,34 | 0,03 |
+| Value | −0,009 (−0,7) | −0,07 / −0,24 | −0,13 / −0,29 | −1,6 % (−0,6) | 0,39 | 0,01 |
+| **Rentabilité** | **+0,019 (+2,9)** | **+0,69 / +0,70** | **+0,61 / +0,64** | **+5,2 % (+2,7)** | 0,28 | **0,74** |
+| Investissement (faible) | +0,002 (+0,3) | +0,20 / −0,08 | +0,09 / −0,15 | +2,8 % (+1,0) | 0,48 | 0,10 |
+| Accruals (faibles) | +0,001 (+0,1) | +0,26 / +0,32 | +0,14 / +0,25 | +2,5 % (+0,7) | 0,41 | 0,21 |
+| Momentum | +0,001 (+0,1) | −0,01 / +0,08 | −0,16 / −0,08 | −2,3 % (−1,1) | 1,45 | 0,04 |
+| Reversal 1 mois | +0,010 (+0,9) | −0,02 / −0,15 | −0,52 / −0,61 | −2,9 % (−0,6) | 3,65 | 0,02 |
+| Faible volatilité | +0,003 (+0,2) | −0,13 / −0,31 | −0,24 / −0,43 | −2,1 % (−0,5) | 1,26 | 0,01 |
+
+**Confrontation aux attentes pré-inscrites**
+1. Value nulle ou négative : ✅ (négative).
+2. Taille négative : ✅ (≈ 0 en EW, négative en VW).
+3. Momentum faiblement positif : ❌ (nul).
+4. Rentabilité positive : ✅, et plus forte que prévu.
+5. Investissement et accruals faibles ou nuls : ✅.
+6. Reversal détruit par les coûts : ✅ (brut ≈ 0, net 20 pb ≈ −0,55 ; rotation 3,6 sur 4 possibles).
+7. Faible volatilité nulle ou négative : ✅ (négative).
+8. |IC| < 0,03 : ✅. Aucun Sharpe net > 0,5 : ❌ (rentabilité 0,61-0,64).
+9. Nos facteurs meilleurs que French « Big » (biais de survie) : ❌ (voir ci-dessous).
+
+**Lecture**
+- Seule la **rentabilité** a un signal robuste : IC t = 2,9, alpha de 5,2 %/an *après* contrôle par les facteurs FF (dont RMW), résistance à l'exécution décalée (Sharpe 0,67) et aux coûts. Mais son **Sharpe dégonflé vaut 0,74** : avec 16 essais, la probabilité que son vrai Sharpe soit positif est de 74 %, sous le seuil de 95 %. C'est un résultat prometteur, pas une preuve.
+- Les anomalies « classiques » (value, momentum, taille, faible volatilité) ne fonctionnent pas dans le S&P 500 sur 2011-2025. C'est cohérent avec la littérature récente sur les grandes capitalisations.
+
+**Biais de survie, première mesure** (nos facteurs 30/30 pondérés contre les jambes « Big » de French, 179 mois)
+
+| Facteur | Nous | French Big | Écart (t) | Corrélation |
+|---|---|---|---|---|
+| Value | −4,9 % | −1,6 % | −3,3 % (−2,2) | 0,93 |
+| Rentabilité | +6,2 % | +4,0 % | +2,2 % (+0,9) | 0,37 |
+| Investissement | −0,7 % | −1,5 % | +0,8 % (+0,4) | 0,71 |
+| Momentum | +0,3 % | −0,4 % | +0,7 % (+0,4) | 0,92 |
+
+- Attente n° 9 non confirmée : les écarts sont petits et non significatifs, sauf pour la value, où nous faisons *moins bien* (le sens inverse de celui que prédit le biais de survie).
+- Conclusion prudente : pour ces long-short, l'effet du biais de survie n'est pas détectable face aux différences de construction (rééquilibrage mensuel contre annuel, dernière information contre comptes de l'année précédente) et d'univers.
+- La faible corrélation de la rentabilité (0,37) révèle une différence de définition notable avec French. **À investiguer** avant de s'appuyer sur ce signal.
+
+**Prochaine étape** : sous-étape B (walk-forward, composite, ridge, LightGBM). Prérequis : `brew install libomp` pour LightGBM.

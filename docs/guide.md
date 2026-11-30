@@ -16,8 +16,9 @@ Sommaire
 10. [Étape 4 — les fondamentaux comptables, expliqués](#10-étape-4--les-fondamentaux-comptables-expliqués)
 11. [Étape 8 — les panels et les features, expliqués](#11-étape-8--les-panels-et-les-features-expliqués)
 12. [Étapes 9 et 10 — valider les panels et clore la phase 1](#12-étapes-9-et-10--valider-les-panels-et-clore-la-phase-1)
-13. [Les commandes à connaître](#13-les-commandes-à-connaître)
-14. [Questions d'entretien que tu dois savoir traiter](#14-questions-dentretien-que-tu-dois-savoir-traiter)
+13. [Phase 2A — mesurer une stratégie, expliqué](#13-phase-2a--mesurer-une-stratégie-expliqué)
+14. [Les commandes à connaître](#14-les-commandes-à-connaître)
+15. [Questions d'entretien que tu dois savoir traiter](#15-questions-dentretien-que-tu-dois-savoir-traiter)
 9. [Glossaire](#glossaire)
 
 ---
@@ -616,7 +617,45 @@ Le document commence maintenant par une **synthèse en un tableau** : 12 biais, 
 
 ---
 
-## 13. Les commandes à connaître
+## 13. Phase 2A — mesurer une stratégie, expliqué
+
+Fichiers : `src/qcs/features/preprocess.py`, `src/qcs/backtest/engine.py`, `metrics.py`, `registry.py`, `run_single_factors.py`, `compare_french.py`. Résultats : `results/phase2a/`, `results/registry.jsonl`.
+
+### 13.1 La pré-inscription : écrire ses attentes avant de regarder
+Avant de calculer le moindre rendement, on a écrit dans le journal ce qu'on attendait de chaque signal, avec le protocole exact (période, portefeuilles, coûts). Pourquoi ? Une fois les résultats vus, il est très tentant de les « expliquer » après coup, ou de changer discrètement le protocole jusqu'à ce que ça marche. Écrire avant rend cette dérive visible. C'est la pratique des essais cliniques, appliquée à la finance. Bilan : 7 attentes sur 9 confirmées, 2 démenties (le momentum est nul, et le biais de survie ne se voit pas dans les long-short).
+
+### 13.2 Le registre des essais
+Chaque essai (un signal, une pondération) est **inscrit avant d'être calculé** dans `results/registry.jsonl`, un fichier où l'on ne fait qu'**ajouter** : on n'efface jamais un essai décevant. Le nombre total d'essais sert à calculer le Sharpe dégonflé (13.6). Les variantes de coûts ou d'exécution d'un même essai sont des analyses de sensibilité, pas de nouveaux essais.
+
+### 13.3 Des features aux portefeuilles
+- **Rang transversal** : chaque mois, chaque feature devient un rang entre −0,5 et +0,5 parmi les actions du mois. Les valeurs extrêmes sont neutralisées, et chaque mois ne voit que lui-même (pas de fuite).
+- **Signe** : on oriente chaque signal comme la littérature (par exemple, long les *faibles* volatilités).
+- **Portefeuille par déciles** : on trie les actions en 10 groupes ; on achète le groupe du haut (+1) et on vend à découvert celui du bas (−1). Le portefeuille est **autofinancé** : la vente finance l'achat. Le **levier brut** (somme des positions en valeur absolue) vaut 2.
+- **Pondération égale** (chaque action pèse pareil) ou **par capitalisation** (les grosses pèsent plus, comme un indice). La seconde est plus réaliste et moins coûteuse à mettre en œuvre.
+
+### 13.4 Le moteur de backtest
+- **Rendement de détention** : le produit des rendements quotidiens entre deux dates d'exécution. Le même code sert à l'exécution standard (à la clôture de fin de mois) et décalée (le lendemain). Un contrôle vérifie que la version standard redonne exactement la cible du panel (73 018 lignes, écart 0).
+- **Rotation** (*turnover*) : le montant échangé à chaque rééquilibrage, Σ|nouveau poids − ancien poids après dérive|. « Après dérive » signifie que les poids ont bougé avec les prix pendant le mois : une action qui a monté pèse plus qu'au départ. Remplacer entièrement un long-short à levier 2 donne une rotation de 4.
+- **Coûts** = rotation × coût par dollar échangé (10, 20 ou 30 points de base). Le reversal en est l'illustration : son rendement brut est nul, mais avec une rotation de 3,6 par mois, 20 pb de coûts lui retirent environ 9 % par an.
+
+### 13.5 L'IC et le t de Newey-West
+- **IC de rang** (*Information Coefficient*) : chaque mois, la corrélation de Spearman entre le signal et le rendement du mois suivant. Il mesure la capacité à **classer**, indépendamment de la construction du portefeuille. Un IC de 0,02 paraît minuscule, mais appliqué à 400 actions chaque mois pendant 15 ans, c'est un vrai avantage.
+- **t de Newey-West** : le t de Student classique suppose des observations indépendantes. Or les IC d'un mois à l'autre sont liés (les signaux évoluent lentement). Newey-West corrige l'écart-type de la moyenne pour tenir compte de cette **autocorrélation**. Repère : |t| > 2 ≈ significatif à 5 %.
+
+### 13.6 Sharpe, alpha, Sharpe dégonflé
+- **Sharpe** (annualisé) : rendement moyen / volatilité × √12. Un Sharpe de 0,7 sur 15 ans est respectable pour un seul facteur.
+- **Alpha Fama-French** : on régresse les rendements de la stratégie sur les 6 facteurs. L'alpha (la constante) est ce que les facteurs connus n'expliquent pas. La rentabilité garde 5,2 %/an d'alpha *même après* contrôle par le facteur de rentabilité de Fama-French (RMW) : notre version capte autre chose, ou le capte mieux dans le S&P 500.
+- **Sharpe dégonflé** (*deflated Sharpe ratio*, Bailey et López de Prado) : la probabilité que le vrai Sharpe soit positif, en tenant compte de **combien d'essais on a faits**, de la durée de l'échantillon, et de la forme de la distribution (asymétrie, queues épaisses). Avec 16 essais, le meilleur Sharpe attendu *par pur hasard* n'est pas nul. La rentabilité obtient 0,74 : prometteur, mais pas significatif à 95 %. **C'est la réponse rigoureuse au *multiple testing*.**
+
+### 13.7 Ce qu'on a appris
+- **Seule la rentabilité fonctionne** dans le S&P 500 sur 2011-2025. Value, momentum, taille et faible volatilité sont nuls ou négatifs, ce qui est cohérent avec la littérature récente sur les grandes capitalisations (les anomalies sont plus faibles là où les investisseurs sont nombreux et informés).
+- **Les coûts tuent les signaux rapides** : le reversal et, dans une moindre mesure, le momentum et la volatilité, dont les portefeuilles changent beaucoup chaque mois.
+- **Le biais de survie ne se voit pas dans les long-short** : comparés aux jambes « grandes capitalisations » des portefeuilles de French (univers complet, faillites comprises), nos facteurs ne font pas systématiquement mieux. Les différences de construction (rééquilibrage mensuel contre annuel) pèsent plus. Un biais réel peut être petit *pour une question donnée* : il faut le mesurer pour chaque usage.
+- **Un signal à creuser** : notre rentabilité n'est corrélée qu'à 0,37 avec celle de French. Avant de lui faire confiance, il faudra comprendre pourquoi.
+
+---
+
+## 14. Les commandes à connaître
 
 Activer l'environnement (à faire à chaque nouveau terminal) :
 ```bash
@@ -669,6 +708,14 @@ Construire seulement les panels (≈ 35 min) :
 ```bash
 python -m qcs.data.build_panels
 ```
+Lancer les 8 signaux un par un (phase 2A) :
+```bash
+python -m qcs.backtest.run_single_factors --tag v2
+```
+Comparer aux portefeuilles French « Big » :
+```bash
+python -m qcs.backtest.compare_french
+```
 Essayer le client à la main :
 ```bash
 python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); print(list(c.companyfacts(320193)['facts']['us-gaap'])[:10])"
@@ -676,7 +723,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 
 ---
 
-## 14. Questions d'entretien que tu dois savoir traiter
+## 15. Questions d'entretien que tu dois savoir traiter
 
 1. **« Comment évitez-vous le look-ahead bias sur les fondamentaux ? »** On date chaque valeur par sa date de dépôt (`filed`) et non par sa fin de période, et on garde la première version publiée, pas la version révisée.
 2. **« Votre univers a-t-il un biais de survie ? »** Oui, en partie : composition historique du S&P 500, mais prix manquants pour certaines sociétés retirées. On le mesure par année dans `docs/biais.md` et on teste la sensibilité des résultats.
@@ -692,6 +739,8 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 12. **« Comment prouvez-vous l'absence de fuite d'information ? »** Par un test de troncature : on recalcule les features à la date t après avoir supprimé toutes les données postérieures à t, et on vérifie qu'elles sont identiques. Sur 8 dates tirées au hasard : 0 différence.
 13. **« Votre cible est-elle biaisée ? »** Oui : les sociétés radiées n'ont pas de prix gratuits, donc on n'observe jamais de rendement de radiation (souvent très négatif). Nos résultats sont donc probablement optimistes ; on l'estime en comparant aux portefeuilles académiques construits sur l'univers complet.
 14. **« Comment validez-vous un panel de données ? »** Par des contrôles locaux (pas de futur dans les features, cohérence quotidien/mensuel, sauts de prix expliqués par le volume) et un contrôle global : le rendement pondéré de nos actions doit suivre le marché calculé indépendamment par CRSP (corrélation 0,991). C'est ce contrôle global qui a trouvé une erreur d'un facteur un million sur le nombre d'actions de Sempra.
+15. **« Comment évitez-vous de tromper vos propres backtests ? »** Pré-inscription des attentes avant tout calcul, registre des essais en ajout seul, et Sharpe dégonflé par le nombre d'essais. Notre meilleur signal (rentabilité, Sharpe 0,7) n'a qu'un Sharpe dégonflé de 0,74 : prometteur, pas prouvé.
+16. **« Quels facteurs fonctionnent encore sur les grandes capitalisations américaines ? »** Sur 2011-2025 dans le S&P 500, seule la rentabilité donne un signal net de coûts (IC t = 2,9, alpha 5 %/an). La value, le momentum, la taille et la faible volatilité sont nuls ou négatifs ; le reversal est détruit par les coûts.
 
 ---
 
@@ -717,6 +766,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Corrélation** — Mesure (de −1 à 1) de la tendance de deux séries à bouger ensemble.
 **Comparatif** — Chiffre d'une année passée repris dans un rapport plus récent, pour comparaison.
 **Cible (target)** — Ce que le modèle cherche à prédire ; ici, le rendement du mois suivant.
+**Autofinancé** — Portefeuille dont les ventes à découvert financent les achats (coût net nul à la mise en place).
 **Commit (figer un)** — Télécharger une source à une version précise (identifiée par son SHA) pour garantir la reproductibilité.
 **Capitaux propres (book equity)** — Actif − dettes : ce qui revient aux actionnaires selon les comptes.
 **Commit** — Version enregistrée du code dans git, avec un message.
@@ -740,6 +790,8 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Format long / large** — Long : une ligne par observation (date, ticker). Large : une ligne par date, plusieurs valeurs par ligne.
 **Holding (réorganisation en)** — Création d'une nouvelle société mère qui détient l'ancienne (Google → Alphabet). Même entreprise économique, nouveau CIK.
 **Gré à gré (OTC)** — Marché hors des grandes bourses, peu réglementé et souvent très peu liquide.
+**Décile** — Un des 10 groupes de taille égale obtenus en triant les actions.
+**Deflated Sharpe ratio (Sharpe dégonflé)** — Probabilité que le vrai Sharpe soit positif, compte tenu du nombre d'essais et de la forme de la distribution.
 **Hash (sha256)** — Empreinte numérique unique d'un fichier.
 **Garde-fou (test de régression)** — Test qui vérifie une propriété déjà garantie, pour détecter une erreur introduite plus tard.
 **Heuristique** — Règle pratique choisie d'après l'observation, sans garantie théorique ; à documenter comme telle.
@@ -748,6 +800,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **IC (Information Coefficient)** — Corrélation de rang entre prédictions et rendements réalisés.
 **JSON** — Format texte de données structurées.
 **Intervalle semi-ouvert [a, b)** — Contient a, exclut b. Deux intervalles consécutifs ne se chevauchent jamais.
+**Levier brut** — Somme des positions en valeur absolue rapportée au capital (2 pour un long-short ±1).
 **Linter** — Outil qui analyse le code pour trouver erreurs et problèmes de style.
 **Long-short** — Acheter les meilleures actions et vendre à découvert les pires.
 **Look-ahead bias** — Utiliser une information qui n'était pas encore disponible.
@@ -756,6 +809,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Momentum 12-1** — Rendement des 12 derniers mois en excluant le dernier.
 **Multiple testing** — Plus on teste d'hypothèses, plus on trouve de faux positifs.
 **Neutre au marché** — Portefeuille dont le rendement ne dépend pas de la direction du marché (bêta ≈ 0).
+**Newey-West (t de)** — t de Student corrigé de l'autocorrélation et de l'hétéroscédasticité des observations.
 **OHLC** — *Open, High, Low, Close* : prix d'ouverture, plus haut, plus bas et clôture.
 **Paquet (Python)** — Dossier de code importable.
 **Panel** — Tableau dates × actions : une ligne par (date, action).
@@ -766,9 +820,12 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **QLIKE** — Fonction de perte pour évaluer les prévisions de volatilité, robuste au bruit.
 **Rate limiter** — Mécanisme qui plafonne le nombre de requêtes par unité de temps.
 **Retry** — Nouvelle tentative après un échec.
+**Pré-inscription** — Écrire ses attentes et son protocole avant de calculer les résultats.
 **Rachat d'actions (buyback)** — L'entreprise rachète ses propres actions, ce qui réduit ses capitaux propres.
 **Rang cross-sectionnel** — Position d'une action parmi toutes celles de la même date, ramenée entre 0 et 1.
+**Registre des essais** — Liste en ajout seul de tout ce qui a été essayé, y compris les échecs.
 **Refactoring** — Réorganiser le code sans changer son comportement, sous la protection des tests.
+**Rendement de détention** — Rendement d'une action entre deux dates d'exécution du portefeuille.
 **Rendement de radiation (delisting return)** — Rendement d'une action le mois où elle quitte la cote ; absent des données gratuites.
 **Rendement total** — Variation de cours + dividendes reçus, rapportée au cours de la veille.
 **Rendement en excès** — Rendement moins taux sans risque : la rémunération du risque pris.
@@ -785,6 +842,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Test sur données** — Contrôle portant sur les données produites, et non sur le code (`pytest -m data`).
 **Test unitaire** — Test d'une fonction sur de petites données construites à la main, dont on connaît la bonne réponse.
 **Test de troncature** — Recalculer une feature après avoir supprimé toutes les données postérieures à sa date : si elle change, elle regarde le futur.
+**Spearman (corrélation de)** — Corrélation calculée sur les rangs plutôt que sur les valeurs.
 **Thread-safe** — Qui fonctionne correctement même avec plusieurs fils d'exécution en parallèle.
 **Ticker** — Symbole boursier (AAPL). Il peut changer ou être réutilisé.
 **Succession de CIK** — Même action, nouvelle entité juridique déclarante (Google Inc → Alphabet).

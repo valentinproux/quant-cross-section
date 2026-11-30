@@ -29,6 +29,12 @@ Open Source Asset Pricing), with strict point-in-time construction.
 - no accounting figure available after the formation date (0 violations on 77,175 rows);
 - value-weighted return of the panel vs the Fama-French market: correlation 0.991.
 
+**Phase 2A (single signals, 2011-2025, S&P 500)** — pre-registered expectations, append-only
+trial registry, deflated Sharpe. Only operating profitability survives costs (rank IC t = 2.9,
+FF5+momentum alpha 5.2%/yr, Sharpe 0.70 gross / 0.64 net of 20 bp), but its deflated Sharpe is
+0.74 (16 trials): promising, not proven. Value, momentum, size and low volatility are flat or
+negative; short-term reversal is wiped out by costs. Details: [`docs/journal.md`](docs/journal.md).
+
 **Main data limitation**: survivorship. Free sources have no prices for delisted firms:
 37% of index members lack usable prices at end-2009, 3% at end-2025. Measured by year and
 to be quantified against full-universe academic portfolios in phase 2.
