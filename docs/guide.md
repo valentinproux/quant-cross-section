@@ -18,8 +18,9 @@ Sommaire
 12. [Étapes 9 et 10 — valider les panels et clore la phase 1](#12-étapes-9-et-10--valider-les-panels-et-clore-la-phase-1)
 13. [Phase 2A — mesurer une stratégie, expliqué](#13-phase-2a--mesurer-une-stratégie-expliqué)
 14. [Phase 2B — les modèles en walk-forward, expliqué](#14-phase-2b--les-modèles-en-walk-forward-expliqué)
-15. [Les commandes à connaître](#15-les-commandes-à-connaître)
-16. [Questions d'entretien que tu dois savoir traiter](#16-questions-dentretien-que-tu-dois-savoir-traiter)
+15. [Phase 2C — le portefeuille optimisé, expliqué](#15-phase-2c--le-portefeuille-optimisé-expliqué)
+16. [Les commandes à connaître](#16-les-commandes-à-connaître)
+17. [Questions d'entretien que tu dois savoir traiter](#17-questions-dentretien-que-tu-dois-savoir-traiter)
 9. [Glossaire](#glossaire)
 
 ---
@@ -688,7 +689,47 @@ C'est aussi un résultat en soi, intéressant pour un recruteur : sur des grande
 
 ---
 
-## 15. Les commandes à connaître
+## 15. Phase 2C — le portefeuille optimisé, expliqué
+
+Fichiers : `src/qcs/portfolio/risk.py`, `optimizer.py`, `run_optimized.py`. Résultats : `results/phase2c/`.
+
+### 15.1 Pourquoi optimiser
+Un portefeuille par déciles est simple, mais il ignore trois choses : le **risque** (deux actions très corrélées comptent comme deux paris indépendants), l'**exposition au marché** (un long-short « faible volatilité » est structurellement short le marché), et les **coûts** (on rachète tout le décile chaque mois, même si le signal a à peine bougé). L'optimisation traite les trois d'un coup.
+
+### 15.2 Le modèle de risque
+Il faut estimer comment les ~450 actions bougent ensemble : une matrice de covariance 450 × 450. Avec un an de données quotidiennes, l'estimation directe est très bruitée, et un optimiseur exploite ce bruit (il « trouve » des combinaisons sans risque qui n'existent pas).
+
+- **Modèle factoriel** : on suppose que chaque action bouge à cause de 6 facteurs communs (les facteurs Fama-French) plus un risque qui lui est propre. On n'estime plus que les expositions (6 par action), la covariance des 6 facteurs et un risque propre par action. Formule : Σ = B F Bᵀ + D.
+- **Ledoit-Wolf** : on garde la covariance complète, mais on la « rétrécit » (*shrinkage*) vers une cible simple. La force du rétrécissement est calculée mathématiquement pour minimiser l'erreur.
+
+### 15.3 Le rendement attendu : la règle de Grinold
+On transforme un signal (un rang) en rendement attendu : α = IC × volatilité propre × score. L'**IC** (fixé à 0,02 à l'avance) dit à quel point on croit au signal. La **volatilité propre** dit qu'un même signal « vaut » plus sur une action qui bouge beaucoup. Le **score** est le rang transformé en loi normale.
+
+### 15.4 L'optimisation
+On cherche les poids qui **maximisent le rendement attendu moins les coûts de transaction**, sous contraintes :
+- autofinancé (les achats = les ventes) ;
+- bêta marché nul (le portefeuille ne dépend pas de la direction du marché) ;
+- 2 % maximum par action, levier brut ≤ 2 ;
+- volatilité prévue ≤ 10 % par an.
+
+La **pénalité de rotation** (κ × 20 pb × montant échangé) fait que l'optimiseur ne trade que si le gain attendu dépasse le coût. C'est un problème d'**optimisation convexe**, résolu exactement par `cvxpy` en 0,05 s.
+
+### 15.5 La question du signal, sans snooping
+On n'a pas optimisé « le signal qui a marché ». On a appliqué la même optimisation, réglée à l'avance, aux **11 signaux déjà inscrits**, et regardé le gain moyen. La question porte sur la *construction*, pas sur le choix du signal.
+
+### 15.6 Ce qu'on a appris
+- **L'optimisation ne crée pas d'alpha : elle arrête d'en détruire.** Gain moyen de +0,20 de Sharpe net, 7 signaux sur 11 améliorés, mais surtout en passant de « perdant » à « nul ». La rotation est divisée par 5 à 10 pour les signaux rapides.
+- **Pour le seul bon signal (la rentabilité), elle coûte un peu** (Sharpe net 0,69 → 0,61) : peu de rotation à gagner, et les contraintes diluent l'exposition.
+- **La neutralité au marché fonctionne, imparfaitement** : le bêta prévu est nul, mais le bêta réalisé dérive (−0,14 pour la faible volatilité, contre −0,66 avec les déciles).
+- **Le modèle de risque sous-estime le risque** (biais de 1 à 1,5) : c'est la **malédiction de l'optimiseur**. Il se concentre là où le modèle de risque se trompe le plus. Fait instructif : le simple Ledoit-Wolf est mieux calibré que le modèle factoriel.
+- **Le Sharpe dégonflé baisse à chaque nouvelle question** : la rentabilité optimisée n'a plus qu'un DSR de 0,47 avec 55 essais au registre. Chaque question posée aux mêmes données a un prix statistique.
+
+### 15.7 La conclusion de la phase 2, en trois phrases
+Sur le S&P 500 2013-2025 avec des données gratuites : (1) seule la rentabilité prédit les rendements après coûts, sans être significative une fois corrigée du multiple testing ; (2) le machine learning n'apporte rien ; (3) l'optimisation sous contrainte de rotation rend neutres des stratégies perdantes, sans créer de performance. C'est un résultat honnête, et c'est précisément ce qu'on attend d'un chercheur quantitatif.
+
+---
+
+## 16. Les commandes à connaître
 
 Activer l'environnement (à faire à chaque nouveau terminal) :
 ```bash
@@ -749,6 +790,13 @@ Lancer les modèles en walk-forward (phase 2B) :
 ```bash
 python -m qcs.models.run_models --tag v2
 ```
+Portefeuilles optimisés contre déciles (phase 2C ; essai à blanc d'abord) :
+```bash
+python -m qcs.portfolio.run_optimized --dry-run
+```
+```bash
+python -m qcs.portfolio.run_optimized --tag v2
+```
 Comparer aux portefeuilles French « Big » :
 ```bash
 python -m qcs.backtest.compare_french
@@ -760,7 +808,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 
 ---
 
-## 16. Questions d'entretien que tu dois savoir traiter
+## 17. Questions d'entretien que tu dois savoir traiter
 
 1. **« Comment évitez-vous le look-ahead bias sur les fondamentaux ? »** On date chaque valeur par sa date de dépôt (`filed`) et non par sa fin de période, et on garde la première version publiée, pas la version révisée.
 2. **« Votre univers a-t-il un biais de survie ? »** Oui, en partie : composition historique du S&P 500, mais prix manquants pour certaines sociétés retirées. On le mesure par année dans `docs/biais.md` et on teste la sensibilité des résultats.
@@ -780,6 +828,8 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 16. **« Quels facteurs fonctionnent encore sur les grandes capitalisations américaines ? »** Sur 2011-2025 dans le S&P 500, seule la rentabilité donne un signal net de coûts (IC t = 2,9, alpha 5 %/an). La value, le momentum, la taille et la faible volatilité sont nuls ou négatifs ; le reversal est détruit par les coûts.
 17. **« Le machine learning améliore-t-il vos prédictions ? »** Non, sur ce problème : ridge et LightGBM en walk-forward n'ont pas d'IC significatif et perdent de l'argent après coûts (rotation ≈ 2 par mois), alors que le signal de rentabilité seul tient. Avec 400 actions par mois et un IC de l'ordre de 0,01, la sélection d'hyperparamètres est du bruit et la combinaison dilue le seul signal utile.
 18. **« Comment évitez-vous les fuites dans une validation croisée temporelle ? »** Walk-forward à fenêtre croissante, embargo d'un mois entre la fin de l'entraînement et la date où la dernière cible est connue, et purge de 2 mois entre apprentissage et validation interne (la cible d'un mois est la feature reversal du mois suivant).
+19. **« À quoi sert un optimiseur de portefeuille si le signal est faible ? »** À ne pas perdre d'argent : sur nos 11 signaux, la pénalité de rotation divise les échanges par 5 à 10 et ramène les stratégies perdantes à zéro (+0,20 de Sharpe net en moyenne). Elle ne crée pas d'alpha, et coûte même un peu sur le seul bon signal, déjà lent.
+20. **« Votre modèle de risque est-il bien calibré ? »** On le mesure par la statistique de biais (écart-type des rendements divisés par la volatilité prévue). Elle vaut 1 à 1,5 : le risque est sous-estimé, surtout pour les portefeuilles optimisés, qui se concentrent là où le modèle se trompe (malédiction de l'optimiseur). Une covariance Ledoit-Wolf est mieux calibrée sur nos portefeuilles par déciles.
 
 ---
 
@@ -798,6 +848,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Biais de survie** — Erreur qui vient de n'étudier que ce qui existe encore aujourd'hui.
 **Book-to-market** — Valeur comptable des fonds propres divisée par la capitalisation boursière.
 **Boosting** — Méthode qui enchaîne de nombreux petits modèles, chacun corrigeant les erreurs des précédents (LightGBM).
+**Biais (statistique de, risque)** — Écart-type des rendements réalisés divisés par la volatilité prévue ; 1 = modèle bien calibré, > 1 = risque sous-estimé.
 **Branche (git)** — Ligne de développement parallèle.
 **Cache** — Copie locale d'une donnée pour ne pas la retélécharger.
 **Capitalisation** — Prix de l'action × nombre d'actions.
@@ -833,6 +884,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Décile** — Un des 10 groupes de taille égale obtenus en triant les actions.
 **Deflated Sharpe ratio (Sharpe dégonflé)** — Probabilité que le vrai Sharpe soit positif, compte tenu du nombre d'essais et de la forme de la distribution.
 **Hyperparamètre** — Réglage d'un modèle fixé avant l'apprentissage (pénalité, nombre d'arbres), choisi par validation.
+**Grinold (règle de)** — Rendement attendu = IC × volatilité × score du signal.
 **Hash (sha256)** — Empreinte numérique unique d'un fichier.
 **Garde-fou (test de régression)** — Test qui vérifie une propriété déjà garantie, pour détecter une erreur introduite plus tard.
 **Heuristique** — Règle pratique choisie d'après l'observation, sans garantie théorique ; à documenter comme telle.
@@ -845,6 +897,8 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Linter** — Outil qui analyse le code pour trouver erreurs et problèmes de style.
 **Long-short** — Acheter les meilleures actions et vendre à découvert les pires.
 **Look-ahead bias** — Utiliser une information qui n'était pas encore disponible.
+**Malédiction de l'optimiseur** — Un optimiseur se concentre là où les estimations sont le plus fausses, et sous-estime donc son propre risque.
+**Modèle factoriel de risque** — Covariance des actions expliquée par quelques facteurs communs plus un risque propre (Σ = B F Bᵀ + D).
 **Merge** — Intégrer une branche dans une autre.
 **Mock** — Imitation d'un service externe dans un test.
 **Momentum 12-1** — Rendement des 12 derniers mois en excluant le dernier.
@@ -852,6 +906,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Neutre au marché** — Portefeuille dont le rendement ne dépend pas de la direction du marché (bêta ≈ 0).
 **Newey-West (t de)** — t de Student corrigé de l'autocorrélation et de l'hétéroscédasticité des observations.
 **Non-linéarité / interaction** — Effet d'une variable qui dépend de son niveau ou d'une autre variable.
+**Optimisation convexe** — Problème d'optimisation dont l'optimum global peut être trouvé exactement et rapidement.
 **OHLC** — *Open, High, Low, Close* : prix d'ouverture, plus haut, plus bas et clôture.
 **Paquet (Python)** — Dossier de code importable.
 **Panel** — Tableau dates × actions : une ligne par (date, action).

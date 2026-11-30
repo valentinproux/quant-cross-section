@@ -41,6 +41,19 @@ net of costs (best: LightGBM, rank IC 0.008, t = 1.0); turnover ≈ 2 per month 
 while profitability alone keeps a 0.7 net Sharpe. With ~400 stocks per month and ICs around
 0.01, hyperparameter selection is noise and combining signals dilutes the only useful one.
 
+**Phase 2C (optimized portfolios, 2013-2025)** — the same pre-registered optimizer (FF6 factor
+risk model, Grinold alphas, beta-neutral, 2% caps, 10% vol target, turnover penalty) applied
+to all 11 previously registered signals, to avoid picking the winner after the fact.
+Optimization cuts turnover by 5-10× for fast signals and raises net Sharpe by +0.20 on
+average (7/11 improved), but mostly from negative to zero: it stops destroying value rather
+than creating it. On profitability it slightly hurts (0.69 → 0.61 net). The factor risk
+model underestimates realized risk (bias statistic 1.0-1.5: the optimizer's curse).
+
+**Phase 2 conclusion** — on the S&P 500 with free data and realistic costs: only
+profitability predicts returns net of costs, and it is not significant after correcting for
+the 55 registered trials (deflated Sharpe ≤ 0.84); ML models add nothing; optimization
+neutralizes losing strategies without creating performance.
+
 **Main data limitation**: survivorship. Free sources have no prices for delisted firms:
 37% of index members lack usable prices at end-2009, 3% at end-2025. Measured by year and
 to be quantified against full-universe academic portfolios in phase 2.

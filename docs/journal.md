@@ -365,3 +365,51 @@ Aucun rendement de stratégie n'a encore été calculé sur nos données. Ces at
 6. **Volatilité réalisée** des portefeuilles optimisés : 10 % ± 3 % par an.
 7. **Aucun essai** n'atteint un Sharpe dégonflé > 0,95.
 8. **κ** : κ = 2 réduit encore la rotation mais ne change pas le classement des signaux ; κ = 0,5 dégrade le net pour les signaux rapides.
+
+## 2026-11-30 — Phase 2C : résultats (confrontés à la pré-inscription du commit 154aed0)
+
+**Fait**
+- `qcs.portfolio.risk` : modèle factoriel FF6 + risque propre (252 séances jusqu'à t), covariance Ledoit-Wolf.
+- `qcs.portfolio.optimizer` : règle de Grinold, optimisation cvxpy (autofinancé, bêta nul, |w| ≤ 2 %, levier ≤ 2, volatilité ex ante ≤ 10 %, pénalité de rotation).
+- `python -m qcs.portfolio.run_optimized` : essai à blanc sans registre, puis 33 essais inscrits (55 au registre), 5 115 optimisations (28 solutions « approchées », 0,5 %).
+- 8 nouveaux tests (120 au total).
+
+**Déciles (pondérés par la capitalisation) contre optimisé (κ = 1)**, formations 2013-01 → 2025-11
+
+| Signal | Sharpe net 20 pb déc. → opt. | Rotation déc. → opt. | Bêta réalisé déc. → opt. | Vol. réalisée opt. | Biais du risque opt. |
+|---|---|---|---|---|---|
+| Taille | −0,27 → −0,35 | 0,34 → 0,13 | 0,13 → 0,10 | 10 % | 1,32 |
+| Value | −0,27 → −0,41 | 0,39 → 0,13 | 0,01 → 0,02 | 11 % | 1,24 |
+| Rentabilité | 0,69 → 0,61 | 0,28 → 0,13 | 0,12 → −0,02 | 8 % | 1,19 |
+| Investissement | −0,26 → 0,08 | 0,47 → 0,19 | −0,26 → 0,07 | 9 % | 1,12 |
+| Accruals | 0,22 → 0,17 | 0,40 → 0,17 | 0,04 → 0,11 | 8 % | 1,14 |
+| Momentum | −0,07 → 0,15 | 1,46 → 0,28 | 0,03 → −0,01 | 10 % | 1,14 |
+| Reversal | −0,60 → −0,46 | 3,65 → 0,95 | 0,04 → 0,12 | 11 % | 1,52 |
+| Faible volatilité | −0,61 → 0,01 | 1,29 → 0,16 | −0,66 → −0,14 | 9 % | 1,11 |
+| Composite | −0,53 → 0,21 | 2,38 → 0,23 | −0,28 → 0,05 | 9 % | 1,22 |
+| Ridge | −0,54 → −0,23 | 2,16 → 0,20 | 0,05 → 0,07 | 7 % | 1,01 |
+| LightGBM | −0,11 → 0,10 | 1,97 → 0,40 | 0,00 → −0,01 | 7 % | 0,99 |
+
+Gain moyen de Sharpe net : **+0,20** (médiane +0,21) ; **7 signaux sur 11 améliorés**. Sharpe dégonflé maximal parmi les 33 essais : 0,59 (rentabilité). Avec 55 essais au registre, la rentabilité optimisée n'a plus qu'un DSR de 0,47.
+
+**Calibration du risque des portefeuilles par déciles** (biais = écart-type de rendement / volatilité ex ante ; 1 = parfait) : modèle factoriel 0,98 à 1,34 ; Ledoit-Wolf 0,91 à 1,24 (plus proche de 1 pour 10 signaux sur 11).
+
+**Confrontation aux attentes**
+1. Rotation réduite d'au moins 50 % pour les signaux rapides : ✅ (−74 % à −91 %).
+2. Sharpe net amélioré pour ≥ 7 signaux sur 11, de négatif à ≈ 0 : ✅ (7/11 ; le composite passe de −0,53 à +0,21, la faible volatilité de −0,61 à 0).
+3. Rentabilité à ±0,15 : ✅ (0,69 → 0,61).
+4. |bêta réalisé| < 0,1 : ❌ partiellement (7/11 ; reversal 0,12, accruals 0,11, faible volatilité −0,14, taille 0,10). Le bêta *ex ante* est nul par construction ; le bêta *réalisé* dérive, mais il est fortement réduit pour les signaux qui en avaient (faible volatilité : −0,66 → −0,14).
+5. Calibration du modèle factoriel dans [0,8 ; 1,2] et meilleure que Ledoit-Wolf : ❌ (7/11 dans l'intervalle ; tous les biais > 1, donc risque **sous-estimé** de 0 à 50 % ; Ledoit-Wolf mieux calibré sur les déciles).
+6. Volatilité réalisée 10 % ± 3 % : ✅ (7 % à 11 %).
+7. Aucun DSR > 0,95 : ✅ (max 0,59).
+8. κ = 2 ne change pas le classement, κ = 0,5 dégrade les signaux rapides : ✅ pour l'essentiel (corrélation de rangs κ = 1 / κ = 2 : 0,77 ; LightGBM −0,30 et composite +0,04 à κ = 0,5).
+
+**Lecture**
+- **L'optimisation ne crée pas d'alpha : elle cesse d'en détruire.** Son apport vient de la rotation (divisée par 5 à 10 pour les signaux rapides) et de la neutralisation du marché. Les signaux sans contenu passent de « perdant » à « nul », pas au-delà.
+- **Pour le seul signal réel (la rentabilité), l'optimisation coûte un peu** (−0,08 de Sharpe net) : le signal est déjà lent, il y a peu de rotation à gagner, et les contraintes (poids bornés, construction progressive) diluent l'exposition.
+- **Le modèle de risque sous-estime systématiquement le risque** (biais > 1), surtout pour les portefeuilles optimisés sur des signaux à forte rotation (reversal 1,52). C'est la « malédiction de l'optimiseur » : il se concentre précisément là où le modèle de risque se trompe le plus. Ledoit-Wolf, plus simple, est mieux calibré sur les déciles.
+- **Le Sharpe dégonflé de la rentabilité baisse à mesure que les essais s'accumulent** (0,74 avec 16 essais, 0,84 en référence sur 2013-2025, 0,47 dans sa version optimisée avec 55 essais). C'est le prix honnête de chaque nouvelle question posée aux mêmes données.
+
+**Conclusion de la phase 2** (critère du cadrage : « résultats reproductibles, comparaison naïf contre optimisé ») : sur le S&P 500 2013-2025 avec données gratuites, (1) seule la rentabilité a un contenu prédictif net de coûts, sans être significative après correction du multiple testing ; (2) les modèles de ML n'apportent rien ; (3) l'optimisation sous contrainte de rotation transforme des stratégies perdantes en stratégies neutres, sans créer de performance.
+
+**Prochaine étape** : phase 3 (volatilité). C'est là que le cadrage attend de vrais résultats en deep learning, puisque la volatilité est prévisible. Elle pourra aussi améliorer le modèle de risque, dont on vient de voir qu'il sous-estime le risque.
