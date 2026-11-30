@@ -413,3 +413,38 @@ Gain moyen de Sharpe net : **+0,20** (médiane +0,21) ; **7 signaux sur 11 amél
 **Conclusion de la phase 2** (critère du cadrage : « résultats reproductibles, comparaison naïf contre optimisé ») : sur le S&P 500 2013-2025 avec données gratuites, (1) seule la rentabilité a un contenu prédictif net de coûts, sans être significative après correction du multiple testing ; (2) les modèles de ML n'apportent rien ; (3) l'optimisation sous contrainte de rotation transforme des stratégies perdantes en stratégies neutres, sans créer de performance.
 
 **Prochaine étape** : phase 3 (volatilité). C'est là que le cadrage attend de vrais résultats en deep learning, puisque la volatilité est prévisible. Elle pourra aussi améliorer le modèle de risque, dont on vient de voir qu'il sous-estime le risque.
+
+## 2026-11-30 — Phase 3 : PLAN et PRÉ-INSCRIPTION de 3A (commitée seule, avant tout code et tout calcul sur la volatilité)
+
+Aucune statistique de volatilité n'a encore été calculée sur nos données (hormis le contrôle qualité des prix de la phase 1 et la volatilité 3 mois utilisée comme feature).
+
+**Découpage de la phase 3**
+- **3A** : cibles, analyse préalable des séries (stationnarité, persistance, mémoire longue, effet de levier), benchmarks économétriques (HAR, GARCH, GJR-GARCH). *Pré-inscrite ci-dessous.*
+- **3B** : modèles ML et DL globaux (LightGBM, LSTM, transformer temporel). Pré-inscription séparée, commitée avant son code.
+- **3C** : branchement dans le portefeuille (risque propre du modèle factoriel remplacé par la prévision ; volatilité cible). Pré-inscription séparée.
+
+**Protocole figé de 3A**
+- Univers d'évaluation : couples (séance t, action) du panel quotidien (membres de l'indice avec prix valides). Les variables sont calculées sur l'historique complet de prix de l'action (séances hors indice comprises), en n'utilisant que les données ≤ t.
+- **Mesure de la variance** : rendement quotidien total r (close à close). Variance réalisée sur h jours : RV_h(t) = (1/h) Σ_{i=1..h} r²_{t+i}. Proxy robustesse : estimateur de Garman-Klass (OHLC) moyenné sur h jours.
+- **Horizons** : h ∈ {1, 5, 22} séances.
+- **Cible** : RV_h(t), connue à la clôture de t+h. Une prévision faite à la clôture de t n'utilise que des données ≤ t.
+- **Période de test** : origines de prévision de 2013-01-02 à 2025-12-31 − h séances. Ré-estimation annuelle : le modèle de l'année Y utilise les données jusqu'au 31/12 de Y−1, **moins h séances** pour que toutes les cibles d'entraînement soient connues (embargo = h).
+- **Analyse préalable** (sur 2010-2025, statistiques par action, puis médianes) : tests ADF et KPSS sur log RV_1 ; autocorrélation de log RV_1 aux retards 1, 5, 22, 66 ; exposant de mémoire longue (pente log-log de l'autocorrélation) ; effet de levier = corrélation entre r_t et log RV_5(t) ; même analyse pour SPY.
+- **Modèles**
+  - **HAR-log par action** : log RV_h(t) = a + b_d·log RV_1(t) + b_w·log RV_w(t) + b_m·log RV_m(t), avec RV_w, RV_m les moyennes de r² sur 5 et 22 séances jusqu'à t. OLS, fenêtre croissante, au moins 500 observations. Prévision en variance : exp(prédiction + ½ × variance des résidus d'entraînement).
+  - **HAR-log groupé** : même équation, estimée sur toutes les actions ensemble (panel).
+  - **GARCH(1,1)** et **GJR-GARCH(1,1)** par action (package `arch`, moyenne constante, erreurs de Student, rendements en %), fenêtre glissante des 1 000 dernières séances, ré-estimés annuellement ; prévision de variance moyenne sur h jours par la récursion du modèle, mise à jour chaque jour avec les rendements observés (paramètres fixés pour l'année).
+  - Référence naïve : RV_m(t) (« la variance des 22 derniers jours continue »).
+- **Mesures** : QLIKE(RV, F) = RV/F − log(RV/F) − 1 (robuste au bruit de la mesure, Patton 2011) et MSE sur la variance ; moyennes sur toutes les observations de test, par horizon. **Tests de Diebold-Mariano** contre HAR-log par action (différences de pertes moyennées par jour en coupe transversale, t de Newey-West avec h + 5 retards). Ventilation par tercile de taille (capitalisation à t) et par régime (stress = volatilité réalisée de SPY sur 22 jours > 25 % annualisée, sinon calme).
+- Ce sont des benchmarks, pas des stratégies : ils ne sont pas inscrits au registre des essais de rendement. Toute modification après résultats sera notée comme amendement daté.
+
+**Attentes 3A**
+1. **Stationnarité** : l'ADF rejette la racine unitaire de log RV_1 pour plus de 90 % des actions ; la KPSS rejette aussi la stationnarité pour une majorité (signature de la mémoire longue : ni stationnaire « courte », ni marche aléatoire).
+2. **Persistance** : autocorrélation médiane de log RV_1 > 0,3 au retard 22 et > 0,15 au retard 66, avec une décroissance lente (hyperbolique, pas exponentielle).
+3. **Effet de levier** : corrélation négative entre r_t et log RV_5(t), plus marquée pour SPY (≈ −0,3) que pour l'action médiane (≈ −0,1).
+4. **HAR-log par action bat GARCH(1,1)** en QLIKE à h = 5 et h = 22 (DM significatif). À h = 1, l'écart est faible.
+5. **GJR-GARCH bat GARCH(1,1)** à h = 1 (l'asymétrie compte surtout à court terme).
+6. **HAR groupé ≈ HAR par action** (écart de QLIKE < 2 %).
+7. **Tous les modèles battent la référence naïve** à h = 1 et h = 5 ; à h = 22, l'écart avec la naïve est faible (< 5 % de QLIKE).
+8. **Régimes** : pertes 2 à 5 fois plus fortes en stress ; classement des modèles stable entre régimes.
+9. **MSE** : dominée par quelques journées extrêmes (le 1 % des pires observations fait plus de 30 % de la MSE totale), d'où un classement moins stable qu'en QLIKE.
