@@ -94,6 +94,7 @@ def main() -> None:
         make_filing_dates_fetcher(client, lo),
         load_overrides(OVERRIDES_PATH),
         today=pd.Timestamp(dt.datetime.now(dt.UTC).date()),
+        window_start=lo,
     )
     mapping.to_parquet(interim / "identifiers" / "sp500_ticker_cik.parquet", index=False)
 

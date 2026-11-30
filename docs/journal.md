@@ -57,3 +57,22 @@ Les essais de modèles y sont aussi consignés (registre anti-surapprentissage).
 **Constaté** : la liste source contient des tickers renommés après coup (`AABA` dès 2015 au lieu de `YHOO`).
 
 **Prochaine étape** : résoudre les 273 intervalles restants (méthode à choisir), puis les fondamentaux XBRL (étape 4).
+
+## 2026-11-30 — Disponibilité des prix et correction du contrôle d'identité
+
+**Fait**
+- Sondage de Yahoo sur les 853 tickers de l'univers (données mensuelles légères) : 650 répondent, 203 renvoient une erreur 404.
+- Correction du contrôle ticker → CIK : activité exigée au début ET à la fin de l'intervalle. Nouveaux chiffres : 584 résolus, 49 rejetés, 244 non résolus.
+- 2 nouveaux tests (38 au total).
+
+**Constats**
+- Yahoo n'a aucun prix pour les sociétés disparues : 35 % de l'univers manque en 2009, 2 % en 2025.
+- Les sociétés sans CIK sont presque exactement celles sans prix : résoudre leurs CIK est inutile tant qu'on n'a pas d'autre source de prix.
+- Un ticker réutilisé renvoie les prix de la nouvelle société (`S` → SentinelOne, `FB` → un produit coté en 2025).
+- Stooq bloque désormais les téléchargements automatiques.
+- Bug trouvé grâce aux prix partiels : `IR`, `FOX`, `FOXA` étaient associés au mauvais CIK.
+- Une vingtaine de rejets sont des réorganisations en holding (Google → Alphabet…) : même entreprise, nouveau CIK. Il faudra une table de successions avant l'étape 4.
+
+**Leçon** : croiser deux sources indépendantes (SEC et Yahoo) a révélé une erreur qu'aucune des deux ne montrait seule.
+
+**Prochaine étape** : plan de l'étape 6 (prix quotidiens) à valider.

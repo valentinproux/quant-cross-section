@@ -337,6 +337,15 @@ La liste contient `AABA` dès 2015, alors que Yahoo cotait encore sous `YHOO` (l
 ### 7.8 Les tests ajoutés
 Normalisation des tickers, format long, refus des dates en double, intervalles semi-ouverts avec sortie et retour, `members_on` sans fuite, rejet d'un ticker réutilisé, acceptation d'un ticker valide, conservation des non-résolus, priorité et source obligatoire des corrections manuelles, `ticker_to_cik` à deux époques pour un même ticker (`AAL`), refus des chevauchements, calcul de couverture.
 
+### 7.9 Ce que les prix ont révélé (mise à jour)
+En vérifiant quelles actions ont des prix sur Yahoo, on a appris trois choses.
+
+1. **Yahoo efface les sociétés disparues.** Pour Yahoo, Twitter, Celgene ou Xilinx, il renvoie une erreur 404. Il manque donc les prix de 35 % de l'univers de 2009. C'est le biais de survie, en grand.
+2. **Un bug dans notre contrôle d'identité.** La première version acceptait le CIK actuel dès qu'il y avait *un* dépôt dans la période. Pour `IR`, membre depuis 2010 et encore aujourd'hui, un dépôt de 2024 suffisait… alors que l'`IR` de 2010 (Ingersoll-Rand plc) n'est pas l'`IR` d'aujourd'hui (l'ex-Gardner Denver). Correction : l'entreprise doit avoir déposé des rapports **au début ET à la fin** de la période.
+3. **Les réorganisations en holding.** Google est devenue Alphabet en 2015 : une nouvelle société juridique (nouveau CIK) a pris la tête de l'ancienne. L'action, elle, est continue. Pour les prix, rien ne change. Pour les fondamentaux, les comptes d'avant 2015 sont sous l'ancien CIK. Il faudra une table « prédécesseur → successeur ».
+
+**La leçon méthodologique** : croiser deux sources indépendantes (SEC et Yahoo) fait apparaître des erreurs qu'aucune ne montre seule. C'est une habitude à garder pour tout le projet.
+
 ---
 
 ## 8. Les commandes à connaître
@@ -413,6 +422,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **`filed`** — Date de dépôt d'un document à la SEC = date de disponibilité publique.
 **GARCH** — Modèle économétrique de la volatilité, qui dépend des chocs et de la volatilité passés.
 **Format long / large** — Long : une ligne par observation (date, ticker). Large : une ligne par date, plusieurs valeurs par ligne.
+**Holding (réorganisation en)** — Création d'une nouvelle société mère qui détient l'ancienne (Google → Alphabet). Même entreprise économique, nouveau CIK.
 **Hash (sha256)** — Empreinte numérique unique d'un fichier.
 **HAR** — Modèle de volatilité qui combine les volatilités passées sur 1 jour, 1 semaine et 1 mois.
 **Header HTTP** — Information jointe à une requête web.

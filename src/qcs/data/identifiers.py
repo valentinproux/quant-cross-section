@@ -9,9 +9,12 @@ donc, pour chaque intervalle d'appartenance à l'indice (ticker, start, end) :
 
 1. une correction manuelle si elle existe (configs/ticker_overrides.csv, sourcée) ;
 2. sinon, le CIK qui porte ce ticker aujourd'hui, **à condition** que cette entreprise
-   ait déposé des rapports périodiques (10-K / 10-Q) pendant l'intervalle. Ce contrôle
-   rejette les tickers réutilisés : si « XYZ » appartenait à une autre société en 2012,
-   la société qui porte « XYZ » aujourd'hui n'a en général rien déposé à cette époque ;
+   ait déposé des rapports périodiques (10-K / 10-Q) **au début ET à la fin** de
+   l'intervalle. Ce contrôle rejette les tickers réutilisés : si « XYZ » appartenait à
+   une autre société en 2012, la société qui porte « XYZ » aujourd'hui n'a en général
+   rien déposé à cette époque. Vérifier les deux bouts est indispensable : pour un
+   intervalle qui court jusqu'à aujourd'hui, un seul dépôt récent ne prouve rien
+   (cas réel : IR = Ingersoll-Rand plc jusqu'en 2020, puis l'ex-Gardner Denver) ;
 3. sinon, l'intervalle reste « unresolved ». Il n'est **jamais supprimé** : il est
    compté dans le rapport de couverture (docs/biais.md).
 
@@ -31,8 +34,9 @@ from qcs.data.universe import normalize_ticker
 
 # Rapports périodiques : la preuve qu'une société était cotée et active à une date.
 PERIODIC_FORMS = frozenset({"10-K", "10-K405", "10-KSB", "10-KT", "10-Q", "10-QSB", "20-F", "40-F"})
-# Marge autour de l'intervalle : un 10-Q est déposé jusqu'à ~45 jours après la fin du
-# trimestre ; un membre présent 2 mois peut n'avoir rien déposé *pendant* l'intervalle.
+# Une société cotée dépose un rapport périodique environ tous les 3 mois (10-Q jusqu'à
+# ~45 jours après le trimestre, 10-K jusqu'à ~90 jours après l'exercice). Si elle existe
+# à une date, on trouve donc un dépôt à moins de 120 jours de cette date.
 FILING_MARGIN = pd.Timedelta(days=120)
 
 OVERRIDE_COLUMNS = ["ticker", "start", "cik", "source"]
@@ -70,13 +74,27 @@ def periodic_filing_dates(submission_blocks: Iterable[dict]) -> list[dt.date]:
     return sorted(dates)
 
 
-def active_during(
-    filing_dates: list[dt.date], start: pd.Timestamp, end: pd.Timestamp, today: pd.Timestamp
+def active_at(filing_dates: list[dt.date], date: pd.Timestamp) -> bool:
+    """Vrai si un rapport périodique a été déposé à moins de FILING_MARGIN de `date`."""
+    return any(abs(pd.Timestamp(d) - date) <= FILING_MARGIN for d in filing_dates)
+
+
+def active_over(
+    filing_dates: list[dt.date],
+    start: pd.Timestamp,
+    end: pd.Timestamp,
+    today: pd.Timestamp,
+    window_start: pd.Timestamp,
 ) -> bool:
-    """Vrai si au moins un rapport périodique tombe dans [start - marge, end + marge]."""
-    lo = start - FILING_MARGIN
-    hi = (today if pd.isna(end) else end) + FILING_MARGIN
-    return any(lo <= pd.Timestamp(d) <= hi for d in filing_dates)
+    """Vrai si la société était active au début ET à la fin de l'intervalle.
+
+    Le début est ramené à `window_start` : on ne vérifie que la partie de l'intervalle
+    utile à l'étude (et pour laquelle on a téléchargé l'historique des dépôts).
+    `end` est exclu, donc le dernier jour de l'intervalle est end - 1 jour.
+    """
+    first_day = max(start, window_start)
+    last_day = today if pd.isna(end) else end - pd.Timedelta(days=1)
+    return active_at(filing_dates, first_day) and active_at(filing_dates, last_day)
 
 
 # ---------------------------------------------------------------------- corrections manuelles
@@ -108,14 +126,15 @@ def build_ticker_cik_map(
     filing_dates_for: Callable[[int], list[dt.date]],
     overrides: pd.DataFrame,
     today: pd.Timestamp,
+    window_start: pd.Timestamp,
 ) -> pd.DataFrame:
     """Associe un CIK à chaque intervalle (ticker, start, end).
 
     status :
       - "override"   : correction manuelle ;
-      - "sec_current": ticker actuel de la SEC, validé par des dépôts pendant l'intervalle ;
-      - "rejected"   : ticker actuel trouvé mais aucune activité pendant l'intervalle
-                       (ticker probablement réutilisé) → cik vide ;
+      - "sec_current": ticker actuel de la SEC, validé par des dépôts au début et à la fin ;
+      - "rejected"   : ticker actuel trouvé mais société inactive au début ou à la fin
+                       de l'intervalle (ticker réutilisé ou repris) → cik vide ;
       - "unresolved" : ticker inconnu de la SEC aujourd'hui → cik vide.
     """
     ov = {(r.ticker, r.start): (int(r.cik), r.source) for r in overrides.itertuples()}
@@ -129,7 +148,7 @@ def build_ticker_cik_map(
         cik = current_map.get(iv.ticker)
         if cik is None:
             rows.append((iv.ticker, iv.start, iv.end, pd.NA, "unresolved", ""))
-        elif active_during(filing_dates_for(cik), iv.start, iv.end, today):
+        elif active_over(filing_dates_for(cik), iv.start, iv.end, today, window_start):
             rows.append((iv.ticker, iv.start, iv.end, cik, "sec_current", "company_tickers.json"))
         else:
             rows.append((iv.ticker, iv.start, iv.end, pd.NA, "rejected", f"cik actuel {cik}"))
