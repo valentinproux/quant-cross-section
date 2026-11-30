@@ -4,7 +4,8 @@ Chaque biais est **mesuré**, pas seulement mentionné. Les chiffres sont rempli
 
 | Biais | Source | Mesure | Statut |
 |---|---|---|---|
-| Survie (prix manquants des titres sortis de la cote) | Yahoo | Part des membres à date sans prix, par année | **Mesuré** (§3) |
+| Survie (prix manquants des titres sortis de la cote) | Yahoo | Part des membres à date sans prix utilisable, par année | **Mesuré** (§3, §4) |
+| Qualité des prix quotidiens | Yahoo | Jours manquants, sauts, séries d'une autre société | **Mesuré** (§4) |
 | Identification des sociétés sorties de l'indice | SEC (correspondance ticker → CIK actuelle seulement) | Part des membres résolus en CIK, par année | **Mesuré** (§1) |
 | Qualité de la liste historique S&P 500 | fja05680/sp500 | Tickers renommés après coup (non point-in-time) | Constaté, à quantifier (§2) |
 | Révisions des fondamentaux | SEC XBRL | Part des valeurs modifiées par un dépôt ultérieur (10-K/A, retraitement) | À mesurer (étape 4) |
@@ -67,3 +68,30 @@ Part des membres de l'indice ayant un prix Yahoo à la date du dernier snapshot 
 - Les sociétés sans CIK sont presque exactement celles sans prix : résoudre leur CIK n'apporterait aucun prix.
 - **Ticker réutilisé = prix d'une autre société.** `S` renvoie SentinelOne (depuis 2021) et non Sprint ; `FB` renvoie un produit coté en 2025 sans rapport avec Facebook. Tout téléchargement par ticker doit vérifier que l'historique couvre le **début** de l'intervalle d'appartenance.
 - **Stooq** bloque désormais les téléchargements automatiques (vérification de navigateur en JavaScript). Il n'est plus utilisable comme source automatique, et contourner cette protection est exclu.
+
+## 4. Prix quotidiens Yahoo (téléchargement complet du 2026-11-30)
+
+854 tickers demandés (univers 2009-2025 + SPY), 639 avec des données, 2 681 948 lignes quotidiennes (2008-01-02 → 2026-11-27).
+
+**Statut de la série de prix pour chacun des 877 intervalles d'appartenance :**
+
+| Statut | Intervalles | Signification |
+|---|---|---|
+| `ok` | 598 | La série couvre l'intervalle et passe le contrôle de liquidité |
+| `no_data` | 219 | Yahoo n'a rien (erreur 404 : titre radié) |
+| `other_company` | 37 | La série commence après la fin de l'intervalle : ticker réutilisé |
+| `purged` | 11 | Yahoo ne garde que les dernières séances (historique effacé à la radiation) |
+| `suspect_illiquid` | 7 | Volume médian < 5 M$/jour : invraisemblable pour un membre du S&P 500 |
+| `late_start` | 5 | La série commence pendant l'intervalle : ticker repris par une autre société |
+
+**Couverture finale** (membres avec un prix utilisable, au dernier snapshot de l'année) :
+
+| Année | 2009 | 2010 | 2011 | 2012 | 2013 | 2014 | 2015 | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Couverture | 63 % | 65 % | 67 % | 70 % | 71 % | 72 % | 75 % | 78 % | 80 % | 82 % | 85 % | 88 % | 89 % | 93 % | 94 % | 96 % | 97 % |
+
+**Constats.**
+- **L'effacement est immédiat.** `AVB`, `EA`, `EQR`, `KVUE`, `PSKY`, `WBD`, `ANSS`, `CMA`, `LEG`, `QRVO` et `TGNA`, radiées en 2025-2026, n'ont déjà plus qu'une ou quelques séances sur Yahoo. Un téléchargement fait un an plus tôt les aurait eues. Le biais de survie d'une source gratuite **dépend de la date de téléchargement** : c'est pourquoi les réponses brutes sont conservées en snapshots datés.
+- **Tickers repris par des titres de gré à gré.** `CPWR` (Compuware), `EP` (El Paso), `GR` (Goodrich), `GENZ` (Genzyme), `KG` (King Pharmaceuticals) et `BBT` (BB&T) désignent aujourd'hui des titres quasi illiquides dont l'historique couvre toute la période. Ils passaient le contrôle par les dates (et pour `CPWR` et `EP`, aussi le contrôle SEC). Ils sont détectés par le volume en dollars. `PARA` est une série corrompue (dividendes de 10 000 $, cours à 25 700 $).
+- **Qualité des séries retenues.** Jours manquants par rapport au calendrier de SPY : 117 au total, sur 2 tickers (`GR`, `PARA`, tous deux écartés). Aucun cours nul ou négatif. Aucun saut > 50 % un jour de split. Les rendements > 50 % qui restent dans les intervalles retenus sont réels (AIG et banques en 2008-2009, Moderna, OXY en mars 2020).
+- **Rendement total vs `adjclose` de Yahoo.** 226 écarts > 0,1 point, dont 225 des jours de détachement de dividende important (REIT, dividendes exceptionnels). Ils viennent de la formule, pas d'une erreur de données (voir `docs/guide.md`, §8).

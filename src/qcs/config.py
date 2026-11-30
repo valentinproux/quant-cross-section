@@ -48,6 +48,21 @@ class SecConfig:
 
 
 @dataclass(frozen=True)
+class YahooConfig:
+    max_requests_per_second: float
+    timeout_seconds: float
+    max_retries: int
+    backoff_base_seconds: float
+    history_start: dt.date
+
+    def __post_init__(self) -> None:
+        if not 0 < self.max_requests_per_second <= 2:
+            raise ValueError(
+                "yahoo.max_requests_per_second doit être dans ]0, 2] (API non officielle)"
+            )
+
+
+@dataclass(frozen=True)
 class UniverseConfig:
     """Source de la composition historique du S&P 500, figée à un commit précis."""
 
@@ -67,6 +82,7 @@ class Config:
     paths: PathsConfig
     sec: SecConfig
     universe: UniverseConfig
+    yahoo: YahooConfig
 
 
 def _resolve(path: str, root: Path) -> Path:
@@ -89,4 +105,5 @@ def load_config(path: Path | str = DEFAULT_CONFIG, root: Path = PROJECT_ROOT) ->
         paths=PathsConfig(**{k: _resolve(v, root) for k, v in raw["paths"].items()}),
         sec=SecConfig(**raw["sec"]),
         universe=UniverseConfig(**raw["universe"]),
+        yahoo=YahooConfig(**raw["yahoo"]),
     )

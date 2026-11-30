@@ -11,8 +11,9 @@ Sommaire
 5. [Étape 1 — la structure du dépôt, expliquée](#5-étape-1--la-structure-du-dépôt-expliquée)
 6. [Étape 2 — le client SEC, expliqué](#6-étape-2--le-client-sec-expliqué)
 7. [Étapes 3 et 5 — l'univers et les identifiants, expliqués](#7-étapes-3-et-5--lunivers-et-les-identifiants-expliqués)
-8. [Les commandes à connaître](#8-les-commandes-à-connaître)
-9. [Questions d'entretien que tu dois savoir traiter](#9-questions-dentretien-que-tu-dois-savoir-traiter)
+8. [Étape 6 — les prix quotidiens, expliqués](#8-étape-6--les-prix-quotidiens-expliqués)
+9. [Les commandes à connaître](#9-les-commandes-à-connaître)
+10. [Questions d'entretien que tu dois savoir traiter](#10-questions-dentretien-que-tu-dois-savoir-traiter)
 9. [Glossaire](#glossaire)
 
 ---
@@ -138,7 +139,7 @@ En résumé : la SEC est la source la plus sûre juridiquement. Pour les prix, o
 | 5. Extension LLM | Signal tiré des 10-K / 8-K | Mesurer le gain *au-delà* des facteurs connus |
 | 6. Rédaction | Rapport, README | Le livrable final |
 
-On en est à la **phase 1, étapes 1, 2, 3 et 5 faites** sur 10 (les étapes 3 et 5 ont été fusionnées).
+On en est à la **phase 1, étapes 1, 2, 3, 5 et 6 faites** sur 10 (les étapes 3 et 5 ont été fusionnées).
 
 ---
 
@@ -348,7 +349,67 @@ En vérifiant quelles actions ont des prix sur Yahoo, on a appris trois choses.
 
 ---
 
-## 8. Les commandes à connaître
+## 8. Étape 6 — les prix quotidiens, expliqués
+
+Fichiers : `src/qcs/data/http.py`, `yahoo_client.py`, `prices.py`, `price_quality.py`, `build_prices.py`.
+
+### 8.1 Factoriser avant de dupliquer
+Le client Yahoo a besoin des mêmes briques que le client SEC : limiteur de débit, retries, cache par snapshot. Plutôt que de copier ce code, on l'a déplacé dans `qcs/data/http.py`, que les deux clients utilisent. C'est un **refactoring** : changer la structure du code sans changer son comportement. Les 11 tests existants du client SEC ont servi de filet de sécurité : ils passaient avant et après, donc le comportement n'a pas changé.
+
+### 8.2 OHLC, volume, dividendes, splits : les définitions
+- **OHLC** : cours d'ouverture (*Open*), plus haut (*High*), plus bas (*Low*) et clôture (*Close*) de la séance.
+- **Volume** : nombre d'actions échangées dans la journée.
+- **Dividende** : somme versée par action aux actionnaires. Le jour de **détachement** (*ex-date*), le cours baisse mécaniquement d'environ le montant du dividende : l'argent sort de l'entreprise pour aller dans ta poche.
+- **Split** (division d'action) : une action devient plusieurs. Exemple : Apple, split 4:1 le 31/08/2020 : 1 action à 500 $ devient 4 actions à 125 $. Ta richesse ne change pas, seul le prix unitaire change.
+
+### 8.3 Les pièges de l'ajustement
+Yahoo **ajuste rétroactivement** ses prix. On l'a vérifié sur Apple : la veille du split, Yahoo affiche 124,81 $ alors que le vrai cours était 499,23 $. Il a divisé tout l'historique par 4. Les dividendes et les volumes sont ajustés de la même façon.
+
+**Conséquence 1 : le rendement.** Le rendement total d'un jour, c'est ce que tu gagnes en tenant l'action : variation de cours + dividende reçu.
+```
+r_t = (close_t + dividende_t) / close_(t-1) − 1
+```
+Comme Yahoo ajuste close et dividendes de la même façon, un split n'apparaît pas comme une chute de −75 % : il est neutre. C'est la définition utilisée par CRSP, la base de référence des chercheurs.
+
+**Conséquence 2 : le niveau de prix.** Pour calculer la **taille** d'une entreprise (cours × nombre d'actions), il faut le vrai cours de l'époque. Avec le cours ajusté, la capitalisation d'Apple en 2019 serait divisée par 4. Ce serait même une **fuite d'information** : l'ajustement utilise un split de 2020 qu'on ne pouvait pas connaître en 2019. On reconstruit donc `close_raw` en multipliant le cours ajusté par tous les splits *postérieurs* à la date.
+
+**Pourquoi notre rendement diffère parfois de celui d'`adjclose` ?** Yahoo calcule `adjclose` avec un facteur multiplicatif (1 − dividende / cours de la veille). Notre formule ajoute le dividende. Les deux coïncident pour un petit dividende et divergent légèrement pour un gros (dividende exceptionnel, REIT). On a mesuré 225 écarts de plus de 0,1 point, tous des jours de gros dividende. C'est une différence de convention, pas une erreur.
+
+### 8.4 Le contrôle d'identité, en deux étages
+Télécharger « le ticker S » ne garantit pas d'avoir Sprint : Yahoo renvoie la société qui porte ce ticker *aujourd'hui*.
+
+**Étage 1, les dates** (`price_validity`). On compare le début et la fin de la série avec l'intervalle d'appartenance :
+- série qui commence après la fin de l'intervalle → `other_company` (cas S : SentinelOne depuis 2021) ;
+- série qui commence pendant l'intervalle → `late_start` (cas FOX : la nouvelle Fox Corp de 2019) ;
+- série de quelques jours seulement → `purged` (voir 8.5) ;
+- pas de série → `no_data`.
+
+**Étage 2, la liquidité** (`flag_illiquid`). Le **volume en dollars**, c'est cours × volume : combien d'argent s'échange chaque jour. Un membre du S&P 500 en échange des dizaines ou centaines de millions. On a trouvé des séries qui passaient l'étage 1 mais échangeaient quelques milliers de dollars par jour : `GENZ`, qui affiche 13 à 33 $ en 2009-2010 alors que Genzyme cotait 50 à 70 $, `CPWR`, `EP`… Ce sont des titres de **gré à gré** (OTC, hors des grandes bourses) qui ont repris le ticker libéré. Seuil retenu : 5 M$ par jour en médiane. C'est une **heuristique** : une règle pratique choisie en regardant la distribution des vrais membres, dont 99 % sont au-dessus. Elle est documentée comme telle.
+
+**Pourquoi la médiane et pas la moyenne ?** La moyenne est tirée vers le haut par quelques journées exceptionnelles. La médiane (la valeur du milieu) représente une journée « normale ».
+
+### 8.5 Le biais de survie en direct
+Six sociétés rachetées ou radiées en 2026 (AvalonBay, Electronic Arts, Warner Bros. Discovery…) n'ont **déjà plus qu'une seule séance** sur Yahoo. Leur historique a été effacé dans les semaines qui ont suivi leur radiation. Si on avait téléchargé en 2025, on les aurait eues.
+
+Deux leçons :
+1. le biais de survie d'une source gratuite dépend du **jour où l'on télécharge** ;
+2. garder les réponses brutes datées (nos snapshots) n'est pas un luxe : c'est la seule façon de ne pas perdre ce qu'on a eu.
+
+### 8.6 Les contrôles de qualité
+Pour chaque série (`price_quality.py`) :
+- **jours manquants** par rapport au calendrier des séances, déduit de SPY (l'ETF qui réplique le S&P 500, coté tous les jours de bourse) ;
+- **rendements extrêmes** (> 50 % en un jour) : vrais krachs ou erreurs de données ? On les signale à part s'ils tombent un jour de split ;
+- **cours nuls ou négatifs**, **OHLC incohérents** (un plus bas au-dessus de la clôture…) ;
+- **cours figés** : le même prix plusieurs jours d'affilée, signe d'une cotation arrêtée.
+
+On signale, on ne corrige pas en silence. Résultat : sur les séries retenues, presque rien à signaler. Les rendements extrêmes qui restent sont réels (AIG en septembre 2008, les banques en 2009, le krach pétrolier de mars 2020).
+
+### 8.7 Le résultat
+Membres de l'indice avec un prix utilisable : **63 % en 2009 → 97 % en 2025**. Le tiers manquant en 2009, ce sont les sociétés disparues depuis. On ne peut pas le combler avec des sources gratuites automatiques. On le mesurera plus tard en comparant nos portefeuilles aux portefeuilles académiques complets.
+
+---
+
+## 9. Les commandes à connaître
 
 Activer l'environnement (à faire à chaque nouveau terminal) :
 ```bash
@@ -374,6 +435,10 @@ Construire l'univers et la table d'identifiants :
 ```bash
 python -m qcs.data.build_identifiers
 ```
+Télécharger les prix et construire le panel quotidien :
+```bash
+python -m qcs.data.build_prices
+```
 Essayer le client à la main :
 ```bash
 python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); print(list(c.companyfacts(320193)['facts']['us-gaap'])[:10])"
@@ -381,19 +446,22 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 
 ---
 
-## 9. Questions d'entretien que tu dois savoir traiter
+## 10. Questions d'entretien que tu dois savoir traiter
 
 1. **« Comment évitez-vous le look-ahead bias sur les fondamentaux ? »** On date chaque valeur par sa date de dépôt (`filed`) et non par sa fin de période, et on garde la première version publiée, pas la version révisée.
 2. **« Votre univers a-t-il un biais de survie ? »** Oui, en partie : composition historique du S&P 500, mais prix manquants pour certaines sociétés retirées. On le mesure par année dans `docs/biais.md` et on teste la sensibilité des résultats.
 3. **« Pourquoi pas un simple train/test split ? »** Les données financières sont temporelles : mélanger passé et futur fait fuir de l'information. On utilise un walk-forward avec embargo.
 4. **« Comment garantissez-vous la reproductibilité ? »** Seeds fixées, config YAML, données brutes en écriture unique, snapshots SEC datés avec hash, tests automatiques.
 5. **« Pourquoi la volatilité est-elle plus prévisible que les rendements ? »** Elle est persistante (*volatility clustering*). Les rendements, eux, sont proches d'un bruit, car tout signal évident est vite arbitré par le marché.
+6. **« Peut-on utiliser les prix ajustés de Yahoo pour calculer la capitalisation ? »** Non. Ils sont ajustés rétroactivement des splits futurs : la taille serait fausse, et ce serait une fuite d'information. On reconstruit le cours réel d'époque en défaisant les splits postérieurs.
+7. **« Comment savez-vous que vos prix sont ceux de la bonne société ? »** Deux contrôles : les dates (la série doit couvrir l'intervalle d'appartenance) et la liquidité (le volume en dollars doit être plausible pour un membre du S&P 500). Le second a attrapé des cas que le premier laissait passer (GENZ).
 
 ---
 
 ## Glossaire
 
 **Accruals** — Part du bénéfice comptable qui n'est pas encore encaissée en trésorerie.
+**Ajustement (des prix)** — Correction rétroactive de l'historique pour les splits (et dividendes pour `adjclose`). Utile pour les rendements, faux pour les niveaux de prix d'époque.
 **accn** — *Accession number* : identifiant unique d'un dépôt SEC.
 **Alpha** — Rendement inexpliqué par les facteurs de risque connus : la « vraie » valeur ajoutée.
 **Anomalie** — Régularité de rendement que les modèles financiers classiques n'expliquent pas (momentum, value…).
@@ -414,6 +482,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Deflated Sharpe ratio** — Sharpe corrigé du nombre de stratégies essayées.
 **Dépendance** — Bibliothèque externe dont le code a besoin.
 **EDGAR** — Base publique des dépôts de la SEC.
+**Détachement (ex-date)** — Jour où l'action cote sans le droit au dividende : son cours baisse d'environ le montant versé.
 **Embargo** — Période laissée vide entre entraînement et test pour éviter les fuites.
 **Environnement virtuel** — Installation Python isolée propre à un projet.
 **Facteur** — Caractéristique commune qui explique une partie des rendements (taille, value, momentum…).
@@ -423,7 +492,9 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **GARCH** — Modèle économétrique de la volatilité, qui dépend des chocs et de la volatilité passés.
 **Format long / large** — Long : une ligne par observation (date, ticker). Large : une ligne par date, plusieurs valeurs par ligne.
 **Holding (réorganisation en)** — Création d'une nouvelle société mère qui détient l'ancienne (Google → Alphabet). Même entreprise économique, nouveau CIK.
+**Gré à gré (OTC)** — Marché hors des grandes bourses, peu réglementé et souvent très peu liquide.
 **Hash (sha256)** — Empreinte numérique unique d'un fichier.
+**Heuristique** — Règle pratique choisie d'après l'observation, sans garantie théorique ; à documenter comme telle.
 **HAR** — Modèle de volatilité qui combine les volatilités passées sur 1 jour, 1 semaine et 1 mois.
 **Header HTTP** — Information jointe à une requête web.
 **IC (Information Coefficient)** — Corrélation de rang entre prédictions et rendements réalisés.
@@ -446,8 +517,11 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **QLIKE** — Fonction de perte pour évaluer les prévisions de volatilité, robuste au bruit.
 **Rate limiter** — Mécanisme qui plafonne le nombre de requêtes par unité de temps.
 **Retry** — Nouvelle tentative après un échec.
+**Refactoring** — Réorganiser le code sans changer son comportement, sous la protection des tests.
+**Rendement total** — Variation de cours + dividendes reçus, rapportée au cours de la veille.
 **Seed** — Point de départ du générateur aléatoire.
 **Sharpe ratio** — Rendement moyen excédentaire divisé par la volatilité : le rendement par unité de risque.
+**Split** — Division d'une action en plusieurs (4:1 : une action à 500 $ devient quatre à 125 $). Neutre pour l'actionnaire.
 **Shrinkage (Ledoit-Wolf)** — Technique qui « rapproche » une matrice de covariance estimée d'une cible simple pour la stabiliser.
 **Snapshot** — Photo datée de l'état d'une base de données.
 **Surapprentissage** — Modèle qui apprend le bruit des données d'entraînement.
@@ -455,6 +529,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Thread-safe** — Qui fonctionne correctement même avec plusieurs fils d'exécution en parallèle.
 **Ticker** — Symbole boursier (AAPL). Il peut changer ou être réutilisé.
 **Ticker réutilisé** — Ticker libéré par une société disparue puis attribué à une autre (S : Sprint → SentinelOne).
+**Volume en dollars** — Cours × nombre d'actions échangées : l'argent qui change de mains en une journée.
 **Turnover** — Part du portefeuille renouvelée à chaque rééquilibrage.
 **Univers** — Ensemble des titres éligibles à une date donnée.
 **User-Agent** — Header qui identifie l'auteur d'une requête web.

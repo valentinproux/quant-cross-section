@@ -76,3 +76,23 @@ Les essais de modèles y sont aussi consignés (registre anti-surapprentissage).
 **Leçon** : croiser deux sources indépendantes (SEC et Yahoo) a révélé une erreur qu'aucune des deux ne montrait seule.
 
 **Prochaine étape** : plan de l'étape 6 (prix quotidiens) à valider.
+
+## 2026-11-30 — Phase 1, étape 6 : prix quotidiens
+
+**Fait**
+- `qcs.data.http` : limiteur, retries et cache par snapshot factorisés (partagés par les clients SEC et Yahoo).
+- `qcs.data.yahoo_client` : API chart de Yahoo, 1 requête/s, réponses « pas de données » mises en cache.
+- `qcs.data.prices` : lecture des réponses, rendement total, cours réel d'époque (`close_raw`), contrôle d'identité par les dates (`price_validity`) puis par la liquidité (`flag_illiquid`).
+- `qcs.data.price_quality` : jours manquants, sauts, cours figés, OHLC incohérents, recoupement avec `adjclose`.
+- `python -m qcs.data.build_prices` : 854 tickers, 2,68 M lignes, 74 Mo en cache brut (≈ 25 min au premier lancement).
+- 14 nouveaux tests (52 au total).
+
+**Décisions**
+- Client maison plutôt que `yfinance` : même cache, même traçabilité que la SEC.
+- Rendement total calculé nous-mêmes : (close + dividende) / close de la veille − 1, la définition de CRSP. On le recoupe avec `adjclose`.
+- Conventions Yahoo vérifiées sur AAPL (split 4:1 du 31/08/2020) : `close`, dividendes et volumes sont ajustés des splits. Le cours réel d'époque (`close_raw`), indispensable pour la taille, est reconstruit en défaisant les splits postérieurs.
+- Seuil de liquidité de 5 M$/jour (médiane) pour écarter les séries d'une autre société. C'est une heuristique, choisie d'après la distribution observée.
+
+**Constats** : voir `docs/biais.md` §4. Couverture : 63 % en 2009, 97 % en 2025. Yahoo efface l'historique dès la radiation : la date de téléchargement change l'échantillon.
+
+**Prochaine étape** : facteurs Fama-French (étape 7), puis table des successions de CIK et fondamentaux XBRL (étape 4).
