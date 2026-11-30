@@ -144,3 +144,77 @@ def test_activity_checked_from_window_start_for_old_intervals():
         intervals, {"AAPL": 320193}, filings.get, _empty_overrides(), TODAY, WSTART
     )
     assert m.loc[0, "status"] == "sec_current"
+
+
+def _successions(tmp_path, rows):
+    p = tmp_path / "succ.csv"
+    p.write_text(
+        "# commentaire\nticker,predecessor_cik,successor_cik,effective_date,source\n"
+        + "\n".join(rows)
+        + "\n"
+    )
+    from qcs.data.identifiers import load_successions
+
+    return load_successions(p)
+
+
+def _quarterly(start, end):
+    """Un dépôt par trimestre, plus le dernier dépôt réel à la date `end`."""
+    return [d.date() for d in pd.date_range(start, end, freq="QS")] + [pd.Timestamp(end).date()]
+
+
+def test_succession_splits_interval_at_effective_date(tmp_path):
+    # Google Inc (1288776) → Alphabet (1652044) le 2015-10-02.
+    succ = _successions(tmp_path, ["GOOGL,1288776,1652044,2015-10-02,8-K12B"])
+    filings = {
+        1288776: _quarterly("2004-10-01", "2015-07-23"),
+        1652044: _quarterly("2015-10-29", "2026-10-29"),
+    }
+    intervals = _intervals([("GOOGL", T("2006-04-03"), pd.NaT)])
+    m = build_ticker_cik_map(
+        intervals, {"GOOGL": 1652044}, filings.get, _empty_overrides(), TODAY, WSTART, succ
+    )
+    assert list(m["status"]) == ["succession", "succession"]
+    assert ticker_to_cik(m, "GOOGL", "2012-06-30") == 1288776
+    assert ticker_to_cik(m, "GOOGL", "2015-10-01") == 1288776
+    assert ticker_to_cik(m, "GOOGL", "2015-10-02") == 1652044
+
+
+def test_succession_chain(tmp_path):
+    succ = _successions(
+        tmp_path,
+        ["AVGO,1441634,1649338,2016-02-01,a", "AVGO,1649338,1730168,2018-04-04,b"],
+    )
+    filings = {
+        1441634: _quarterly("2009-09-01", "2015-12-17"),
+        1649338: _quarterly("2016-03-10", "2018-03-15"),
+        1730168: _quarterly("2018-06-14", "2026-09-10"),
+    }
+    intervals = _intervals([("AVGO", T("2014-05-08"), pd.NaT)])
+    m = build_ticker_cik_map(intervals, {}, filings.get, _empty_overrides(), TODAY, WSTART, succ)
+    assert list(m["cik"]) == [1441634, 1649338, 1730168]
+
+
+def test_interval_ending_before_succession_goes_to_predecessor(tmp_path):
+    # Cas DXC : ticker renommé après coup ; l'intervalle 1996-2015 est entièrement CSC.
+    succ = _successions(tmp_path, ["DXC,23082,1688568,2017-04-01,fusion"])
+    filings = {23082: _quarterly("1996-01-01", "2017-02-03")}
+    intervals = _intervals([("DXC", T("1996-01-02"), T("2015-12-01"))])
+    m = build_ticker_cik_map(intervals, {}, filings.get, _empty_overrides(), TODAY, WSTART, succ)
+    assert (m.loc[0, "status"], m.loc[0, "cik"]) == ("succession", 23082)
+
+
+def test_invalid_succession_falls_back_to_normal_rules(tmp_path):
+    # Le prédécesseur déclaré n'a rien déposé : la succession est refusée.
+    succ = _successions(tmp_path, ["X,111,222,2015-01-02,erreur"])
+    filings = {111: [], 222: _quarterly("2015-03-01", "2026-10-01")}
+    intervals = _intervals([("X", T("2010-01-04"), pd.NaT)])
+    m = build_ticker_cik_map(
+        intervals, {"X": 222}, filings.get, _empty_overrides(), TODAY, WSTART, succ
+    )
+    assert m.loc[0, "status"] == "rejected"
+
+
+def test_successions_must_chain(tmp_path):
+    with pytest.raises(ValueError, match="chaînées"):
+        _successions(tmp_path, ["A,1,2,2010-01-04,s", "A,3,4,2012-01-03,s"])

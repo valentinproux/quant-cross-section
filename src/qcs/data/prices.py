@@ -214,3 +214,33 @@ def flag_illiquid(
 
 
 USABLE_STATUS = frozenset({"ok", "early_end"})
+PRICE_STATUSES = frozenset(
+    {"ok", "early_end", "no_data", "purged", "other_company", "late_start", "suspect_illiquid"}
+)
+
+
+def apply_price_overrides(validity: pd.DataFrame, overrides: pd.DataFrame) -> pd.DataFrame:
+    """Corrections manuelles du statut (configs/price_overrides.csv), quand les contrôles
+    automatiques ne suffisent pas (cas DD : Yahoo a gardé l'historique de Dow Chemical)."""
+    if overrides["source"].isna().any() or (overrides["source"].str.strip() == "").any():
+        raise ValueError("Chaque correction de prix doit citer une source")
+    bad = set(overrides["price_status"]) - PRICE_STATUSES
+    if bad:
+        raise ValueError(f"Statuts inconnus : {bad}")
+    out = validity.copy()
+    out["price_override"] = ""
+    for r in overrides.itertuples():
+        hit = (out["ticker"] == r.ticker) & (out["start"] == r.start)
+        if not hit.any():
+            raise ValueError(
+                f"Correction de prix sans intervalle correspondant : {r.ticker} {r.start}"
+            )
+        out.loc[hit, "price_status"] = r.price_status
+        out.loc[hit, "price_override"] = r.source
+    return out
+
+
+def load_price_overrides(path) -> pd.DataFrame:
+    df = pd.read_csv(path, comment="#", dtype={"ticker": str, "price_status": str, "source": str})
+    df["start"] = pd.to_datetime(df["start"], format="%Y-%m-%d")
+    return df

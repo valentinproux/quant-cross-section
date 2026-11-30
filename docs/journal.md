@@ -113,3 +113,16 @@ Les essais de modèles y sont aussi consignés (registre anti-surapprentissage).
 - Open Source Asset Pricing reporté à la phase 2 (comparaison des signaux).
 
 **Prochaine étape** : table des successions de CIK, puis fondamentaux XBRL (étape 4).
+
+## 2026-11-30 — Phase 1, étape 4 (partie A) : successions de CIK
+
+**Fait**
+- `configs/cik_successions.csv` : 19 successions vérifiées sur EDGAR (nom du prédécesseur, rapports jusqu'à la date du 8-K12B). Chaîne à deux maillons pour AVGO (Avago → Broadcom Ltd → Broadcom Inc).
+- La table ticker → CIK découpe chaque intervalle aux dates de succession ; chaque morceau est validé par les dépôts de son propre CIK. Résultat : 36 morceaux résolus au lieu de 19 rejets.
+- `CCEP` traité par une correction manuelle (période entièrement sous Coca-Cola Enterprises).
+- `configs/price_overrides.csv` : Yahoo `DD` avant 2017-09 = historique de Dow Chemical. L'intervalle DuPont est forcé en `other_company`.
+- 6 nouveaux tests (65 au total).
+
+**Leçon** : vérifier un cas à la main contre un chiffre connu (le cours de clôture d'une date précise) a révélé une erreur qu'aucun contrôle automatique ne pouvait détecter.
+
+**Prochaine étape** : fondamentaux XBRL (partie B).

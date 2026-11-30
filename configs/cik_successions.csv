@@ -1,0 +1,27 @@
+# Successions de CIK : même action cotée (même ticker), nouvelle entité juridique déclarante.
+# Cas typiques : réorganisation en holding (Google -> Alphabet), changement de domicile
+# (Medtronic -> Medtronic plc), fusion où l'acquéreur garde le ticker de la cible.
+# Le ticker désigne le prédécesseur avant effective_date, le successeur à partir de cette date.
+# effective_date : date du formulaire 8-K12B / 8-K12G3 déposé par le successeur (ou date de
+# clôture de l'opération à défaut). Chaque ligne a été vérifiée le 2026-11-30 : nom du
+# prédécesseur dans submissions, et rapports périodiques jusqu'à la date de succession.
+ticker,predecessor_cik,successor_cik,effective_date,source
+APA,6769,1841666,2021-03-01,"Apache Corp -> APA Corp ; 8-K12B APA 2021-03-01"
+AVGO,1441634,1649338,2016-02-01,"Avago Technologies -> Broadcom Ltd ; dernier 10-Q Avago 2015-12-17"
+AVGO,1649338,1730168,2018-04-04,"Broadcom Ltd -> Broadcom Inc ; 8-K12B 2018-04-04"
+BG,1144519,1996862,2023-11-01,"Bunge Ltd -> Bunge Global SA ; 8-K12G3 2023-11-01"
+BLK,1364742,2012383,2024-10-01,"BlackRock Inc (devenu BlackRock Finance) -> nouvelle holding ; 8-K12B 2024-10-01"
+CI,701221,1739940,2018-12-20,"Cigna Corp (devenu Cigna Holding Co) -> Cigna Group ; 8-K12B 2018-12-20"
+DD,30554,1666700,2017-09-01,"E. I. du Pont de Nemours -> DowDuPont (DuPont de Nemours Inc) ; 8-K12B 2017-09-01"
+DIS,1001039,1744489,2019-03-20,"Walt Disney Co (devenu TWDC Enterprises 18) -> nouvelle Walt Disney Co ; 8-K12B 2019-03-20"
+DXC,23082,1688568,2017-04-01,"Computer Sciences Corp -> DXC Technology (fusion 2017-04) ; ticker renommé après coup dans la liste S&P"
+ETN,31277,1551182,2012-12-04,"Eaton Corp -> Eaton Corp plc ; 8-K12G3 2012-12-04"
+FTI,1135152,1681459,2017-01-17,"FMC Technologies -> TechnipFMC (fusion 2017-01-17) ; dernier 10-Q FMC 2016-10-27"
+GOOG,1288776,1652044,2015-10-02,"Google Inc -> Alphabet ; 8-K12B 2015-10-02"
+GOOGL,1288776,1652044,2015-10-02,"Google Inc -> Alphabet ; 8-K12B 2015-10-02"
+ICE,1174746,1571949,2013-11-13,"IntercontinentalExchange Inc -> Intercontinental Exchange Group ; 8-K12B 2013-11-13"
+MDT,64670,1613103,2015-01-27,"Medtronic Inc -> Medtronic plc ; 8-K12B 2015-01-27"
+NAVI,1593538,2152623,2026-10-29,"Navient Corp -> Navient Holdings ; 8-K12B 2026-10-29 (intervalle S&P 2014-2018 entièrement sous Navient Corp)"
+PRGO,820096,1585364,2013-12-18,"Perrigo Co -> Perrigo Co plc (rachat d'Elan 2013-12-18) ; dernier 10-Q Perrigo Co 2013-11-04"
+XOM,34088,2115436,2026-07-01,"Exxon Mobil Corp -> ExxonMobil Holdings Corp ; 8-K12B 2026-07-01"
+XRX,108772,1770450,2019-07-31,"Xerox Corp -> Xerox Holdings Corp ; 8-K12B 2019-07-31"

@@ -24,6 +24,7 @@ from qcs.data.identifiers import (
     coverage_by_year,
     current_ticker_map,
     load_overrides,
+    load_successions,
     periodic_filing_dates,
 )
 from qcs.data.sec_client import SecClient
@@ -32,6 +33,7 @@ from qcs.data.universe import download_sp500_history, load_snapshots, membership
 log = logging.getLogger(__name__)
 
 OVERRIDES_PATH = PROJECT_ROOT / "configs" / "ticker_overrides.csv"
+SUCCESSIONS_PATH = PROJECT_ROOT / "configs" / "cik_successions.csv"
 # Historique nécessaire avant le début de la période (momentum 12-1, volatilité 1 an).
 LOOKBACK = pd.DateOffset(years=1)
 
@@ -95,6 +97,7 @@ def main() -> None:
         load_overrides(OVERRIDES_PATH),
         today=pd.Timestamp(dt.datetime.now(dt.UTC).date()),
         window_start=lo,
+        successions=load_successions(SUCCESSIONS_PATH),
     )
     mapping.to_parquet(interim / "identifiers" / "sp500_ticker_cik.parquet", index=False)
 

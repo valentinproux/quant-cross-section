@@ -1,0 +1,4 @@
+# Corrections manuelles du statut de la série de prix Yahoo pour un intervalle d'appartenance,
+# quand les contrôles automatiques (dates, liquidité) ne suffisent pas. Source obligatoire.
+ticker,start,price_status,source
+DD,1996-01-02,other_company,"Yahoo DD avant 2017-09 = historique de Dow Chemical (clôture 2016-12-30 : 57,22 $ = cours de Dow ; DuPont cotait ≈ 73 $). Vérifié le 2026-11-30."

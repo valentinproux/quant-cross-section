@@ -4,3 +4,4 @@
 # start  : date de début de l'intervalle (voir data/interim/identifiers/unresolved.csv)
 # source : obligatoire — URL EDGAR ou document qui prouve la correspondance
 ticker,start,cik,source
+CCEP,2016-01-04,1491675,"Coca-Cola Enterprises (CIK 1491675) : ticker renommé après coup dans la liste S&P ; CCE est sorti de l'indice à sa fusion dans Coca-Cola European Partners (2016-05-28). Rapports CCE jusqu'au 10-Q du 2016-04-28. Vérifié le 2026-11-30."

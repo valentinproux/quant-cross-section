@@ -21,8 +21,10 @@ Sur les 877 intervalles d'appartenance qui recoupent 2009-01-01 → 2025-12-31 :
 
 | Statut | Intervalles |
 |---|---|
-| Résolus (ticker actuel, validé) | 584 |
-| Rejetés (ticker réutilisé, ou réorganisation en holding : voir plus bas) | 49 |
+| Résolus (ticker actuel, validé) | 582 |
+| Résolus par succession de CIK (morceaux d'intervalles, voir plus bas) | 36 |
+| Résolus par correction manuelle | 1 |
+| Rejetés (ticker réutilisé par une autre société) | 30 |
 | Non résolus (ticker inconnu de la SEC aujourd'hui) | 244 |
 
 Part des membres de l'indice résolus en CIK, au dernier snapshot de chaque année :
@@ -37,7 +39,7 @@ Part des membres de l'indice résolus en CIK, au dernier snapshot de chaque ann�
 
 **Correction du 2026-11-30.** La première version ne demandait qu'un dépôt *quelque part* dans l'intervalle. Pour un intervalle encore ouvert, un seul dépôt récent suffisait : `IR` (Ingersoll-Rand plc jusqu'en 2020, puis l'ex-Gardner Denver) et `FOX`/`FOXA` (21st Century Fox, puis la nouvelle Fox Corp) étaient associés au mauvais CIK. Le problème a été découvert en croisant avec les prix Yahoo (historique « partiel »). Le contrôle exige désormais une activité aux deux bouts.
 
-**Réorganisations en holding (faux rejets, à traiter à l'étape 4).** Une vingtaine de rejets ne sont pas des réutilisations, mais la **même entreprise** sous une nouvelle entité juridique, donc avec un nouveau CIK : `GOOGL`/`GOOG` (Google Inc. → Alphabet, 2015), `MDT` (→ Medtronic plc, 2015), `DIS` (2019), `CI` (2018), `AVGO`, `ICE` (2013), `ETN` (2012), `BLK` (2024), `XRX` (2019), `APA` (2021), `PRGO`, `FTI`, `BG`, `XOM` (2026)… L'action est continue (Yahoo a l'historique complet sous le même ticker), mais les comptes d'avant la réorganisation sont sous l'**ancien** CIK. Il faudra une table de successions (prédécesseur → successeur, sourcée) avant d'extraire les fondamentaux.
+**Réorganisations en holding (traitées le 2026-11-30 par `configs/cik_successions.csv`).** Une vingtaine de rejets ne sont pas des réutilisations, mais la **même entreprise** sous une nouvelle entité juridique, donc avec un nouveau CIK : `GOOGL`/`GOOG` (Google Inc. → Alphabet, 2015), `MDT` (→ Medtronic plc, 2015), `DIS` (2019), `CI` (2018), `AVGO`, `ICE` (2013), `ETN` (2012), `BLK` (2024), `XRX` (2019), `APA` (2021), `PRGO`, `FTI`, `BG`, `XOM` (2026)… L'action est continue (Yahoo a l'historique complet sous le même ticker), mais les comptes d'avant la réorganisation sont sous l'**ancien** CIK. Une table de 19 successions sourcées (prédécesseur → successeur, date du formulaire 8-K12B) découpe désormais chaque intervalle concerné, et chaque CIK est validé par ses dépôts sur son propre morceau. `CCEP` est traité par une correction manuelle : son intervalle appartient entièrement à Coca-Cola Enterprises.
 
 **Risque résiduel** : un ticker repris par une société déjà active aux deux bouts de l'intervalle passerait le contrôle. Ce cas est jugé rare ; on pourra le vérifier avec l'historique des noms (`formerNames`).
 
@@ -78,9 +80,9 @@ Part des membres de l'indice ayant un prix Yahoo à la date du dernier snapshot 
 
 | Statut | Intervalles | Signification |
 |---|---|---|
-| `ok` | 598 | La série couvre l'intervalle et passe le contrôle de liquidité |
+| `ok` | 597 | La série couvre l'intervalle et passe le contrôle de liquidité |
 | `no_data` | 219 | Yahoo n'a rien (erreur 404 : titre radié) |
-| `other_company` | 37 | La série commence après la fin de l'intervalle : ticker réutilisé |
+| `other_company` | 38 | La série commence après la fin de l'intervalle : ticker réutilisé |
 | `purged` | 11 | Yahoo ne garde que les dernières séances (historique effacé à la radiation) |
 | `suspect_illiquid` | 7 | Volume médian < 5 M$/jour : invraisemblable pour un membre du S&P 500 |
 | `late_start` | 5 | La série commence pendant l'intervalle : ticker repris par une autre société |
@@ -94,7 +96,8 @@ Part des membres de l'indice ayant un prix Yahoo à la date du dernier snapshot 
 **Constats.**
 - **L'effacement est immédiat.** `AVB`, `EA`, `EQR`, `KVUE`, `PSKY`, `WBD`, `ANSS`, `CMA`, `LEG`, `QRVO` et `TGNA`, radiées en 2025-2026, n'ont déjà plus qu'une ou quelques séances sur Yahoo. Un téléchargement fait un an plus tôt les aurait eues. Le biais de survie d'une source gratuite **dépend de la date de téléchargement** : c'est pourquoi les réponses brutes sont conservées en snapshots datés.
 - **Tickers repris par des titres de gré à gré.** `CPWR` (Compuware), `EP` (El Paso), `GR` (Goodrich), `GENZ` (Genzyme), `KG` (King Pharmaceuticals) et `BBT` (BB&T) désignent aujourd'hui des titres quasi illiquides dont l'historique couvre toute la période. Ils passaient le contrôle par les dates (et pour `CPWR` et `EP`, aussi le contrôle SEC). Ils sont détectés par le volume en dollars. `PARA` est une série corrompue (dividendes de 10 000 $, cours à 25 700 $).
-- **Qualité des séries retenues.** Jours manquants par rapport au calendrier de SPY : 117 au total, sur 2 tickers (`GR`, `PARA`, tous deux écartés). Aucun cours nul ou négatif. Aucun saut > 50 % un jour de split. Les rendements > 50 % qui restent dans les intervalles retenus sont réels (AIG et banques en 2008-2009, Moderna, OXY en mars 2020).
+- **Qualité des séries retenues.** Jours manquants par rapport au calendrier de SPY : 117 au total, sur 2 tickers (`GR`, `PARA`, tous deux écartés). Aucun cours nul ou négatif. Aucun saut > 50 % un jour de split. - **Correction manuelle `DD`.** Avant 2017-09, l'historique Yahoo de `DD` est celui de **Dow Chemical** (clôture du 30/12/2016 : 57,22 $, le cours de Dow ; DuPont cotait ≈ 73 $). Aucun contrôle automatique ne pouvait le voir. L'intervalle DuPont 1996-2017 est donc forcé en `other_company` (`configs/price_overrides.csv`).
+- Les rendements > 50 % qui restent dans les intervalles retenus sont réels (AIG et banques en 2008-2009, Moderna, OXY en mars 2020).
 - **Rendement total vs `adjclose` de Yahoo.** 226 écarts > 0,1 point, dont 225 des jours de détachement de dividende important (REIT, dividendes exceptionnels). Ils viennent de la formule, pas d'une erreur de données (voir `docs/guide.md`, §8).
 
 ## 5. Facteurs Fama-French (téléchargement du 2026-11-30)

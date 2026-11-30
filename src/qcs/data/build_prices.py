@@ -20,13 +20,15 @@ import logging
 
 import pandas as pd
 
-from qcs.config import load_config
+from qcs.config import PROJECT_ROOT, load_config
 from qcs.data.build_identifiers import intervals_in_window, study_window
 from qcs.data.price_quality import quality_report, trading_calendar
 from qcs.data.prices import (
     USABLE_STATUS,
     add_derived,
+    apply_price_overrides,
     flag_illiquid,
+    load_price_overrides,
     parse_chart,
     price_validity,
 )
@@ -36,6 +38,7 @@ log = logging.getLogger(__name__)
 
 # Référence pour le calendrier des séances (et, plus tard, proxy du marché).
 REFERENCE_TICKER = "SPY"
+PRICE_OVERRIDES_PATH = PROJECT_ROOT / "configs" / "price_overrides.csv"
 
 
 def coverage_by_year(
@@ -105,6 +108,7 @@ def main() -> None:
 
     validity = price_validity(window, spans, window_start=lo, today=today)
     validity = flag_illiquid(validity, daily, window_start=lo, today=today)
+    validity = apply_price_overrides(validity, load_price_overrides(PRICE_OVERRIDES_PATH))
     validity.to_parquet(out_dir / "validity.parquet", index=False)
 
     win_snap = snapshots[(snapshots["date"] >= lo) & (snapshots["date"] <= hi)]

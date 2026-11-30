@@ -8,6 +8,9 @@ La SEC ne publie que la correspondance *actuelle* (company_tickers.json). On con
 donc, pour chaque intervalle d'appartenance à l'indice (ticker, start, end) :
 
 1. une correction manuelle si elle existe (configs/ticker_overrides.csv, sourcée) ;
+1 bis. une succession de CIK si le ticker en a (configs/cik_successions.csv) : même action,
+   nouvelle entité juridique (Google → Alphabet). L'intervalle est découpé à chaque date
+   de succession, et chaque morceau reçoit le CIK alors en vigueur ;
 2. sinon, le CIK qui porte ce ticker aujourd'hui, **à condition** que cette entreprise
    ait déposé des rapports périodiques (10-K / 10-Q) **au début ET à la fin** de
    l'intervalle. Ce contrôle rejette les tickers réutilisés : si « XYZ » appartenait à
@@ -40,6 +43,7 @@ PERIODIC_FORMS = frozenset({"10-K", "10-K405", "10-KSB", "10-KT", "10-Q", "10-QS
 FILING_MARGIN = pd.Timedelta(days=120)
 
 OVERRIDE_COLUMNS = ["ticker", "start", "cik", "source"]
+SUCCESSION_COLUMNS = ["ticker", "predecessor_cik", "successor_cik", "effective_date", "source"]
 MAP_COLUMNS = ["ticker", "start", "end", "cik", "status", "source"]
 
 
@@ -117,6 +121,53 @@ def load_overrides(path: Path) -> pd.DataFrame:
     return df
 
 
+def load_successions(path: Path) -> pd.DataFrame:
+    """Successions de CIK (prédécesseur → successeur à une date), sourcées.
+
+    Pour un même ticker, les successions doivent former une chaîne : le successeur de
+    l'une est le prédécesseur de la suivante (Avago → Broadcom Ltd → Broadcom Inc).
+    """
+    df = pd.read_csv(
+        path,
+        comment="#",
+        dtype={"ticker": str, "predecessor_cik": int, "successor_cik": int, "source": str},
+    )
+    if list(df.columns) != SUCCESSION_COLUMNS:
+        raise ValueError(f"Colonnes attendues {SUCCESSION_COLUMNS}, reçu {list(df.columns)}")
+    if df["source"].isna().any() or (df["source"].str.strip() == "").any():
+        raise ValueError("Chaque succession doit citer une source")
+    df["ticker"] = df["ticker"].map(normalize_ticker)
+    df["effective_date"] = pd.to_datetime(df["effective_date"], format="%Y-%m-%d")
+    df = df.sort_values(["ticker", "effective_date"]).reset_index(drop=True)
+    for ticker, g in df.groupby("ticker"):
+        if (
+            g["successor_cik"].iloc[:-1].to_numpy() != g["predecessor_cik"].iloc[1:].to_numpy()
+        ).any():
+            raise ValueError(f"Successions non chaînées pour {ticker}")
+    return df
+
+
+def succession_segments(
+    start: pd.Timestamp, end: pd.Timestamp, chain: pd.DataFrame
+) -> list[tuple[pd.Timestamp, pd.Timestamp, int]]:
+    """Découpe [start, end) aux dates de succession ; chaque morceau reçoit le CIK en vigueur.
+
+    `chain` : les successions d'un ticker, triées par date.
+    """
+    dates = [d for d in chain["effective_date"] if d > start and (pd.isna(end) or d < end)]
+    bounds = [start, *dates, end]
+    segments = []
+    for seg_start, seg_end in zip(bounds[:-1], bounds[1:], strict=True):
+        later = chain[chain["effective_date"] > seg_start]
+        cik = (
+            int(later["predecessor_cik"].iloc[0])
+            if len(later)
+            else int(chain["successor_cik"].iloc[-1])
+        )
+        segments.append((seg_start, seg_end, cik))
+    return segments
+
+
 # ---------------------------------------------------------------------- construction
 
 
@@ -127,17 +178,21 @@ def build_ticker_cik_map(
     overrides: pd.DataFrame,
     today: pd.Timestamp,
     window_start: pd.Timestamp,
+    successions: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Associe un CIK à chaque intervalle (ticker, start, end).
 
     status :
       - "override"   : correction manuelle ;
+      - "succession" : morceau d'un intervalle découpé par une succession de CIK, chaque
+                       CIK étant validé par des dépôts au début et à la fin de son morceau ;
       - "sec_current": ticker actuel de la SEC, validé par des dépôts au début et à la fin ;
       - "rejected"   : ticker actuel trouvé mais société inactive au début ou à la fin
                        de l'intervalle (ticker réutilisé ou repris) → cik vide ;
       - "unresolved" : ticker inconnu de la SEC aujourd'hui → cik vide.
     """
     ov = {(r.ticker, r.start): (int(r.cik), r.source) for r in overrides.itertuples()}
+    chains = {} if successions is None else dict(tuple(successions.groupby("ticker")))
     rows = []
     for iv in intervals.itertuples(index=False):
         key = (iv.ticker, iv.start)
@@ -145,6 +200,18 @@ def build_ticker_cik_map(
             cik, src = ov[key]
             rows.append((iv.ticker, iv.start, iv.end, cik, "override", src))
             continue
+        if iv.ticker in chains:
+            chain = chains[iv.ticker]
+            segments = succession_segments(iv.start, iv.end, chain)
+            ok = all(
+                active_over(filing_dates_for(c), a, b, today, window_start)
+                for a, b, c in segments
+                if pd.isna(b) or b > window_start  # morceau utile à l'étude
+            )
+            if ok:
+                src = " / ".join(chain["source"])
+                rows.extend((iv.ticker, a, b, c, "succession", src) for a, b, c in segments)
+                continue
         cik = current_map.get(iv.ticker)
         if cik is None:
             rows.append((iv.ticker, iv.start, iv.end, pd.NA, "unresolved", ""))

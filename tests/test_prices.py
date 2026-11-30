@@ -161,3 +161,32 @@ def test_flag_illiquid_downgrades_implausible_series():
     out = flag_illiquid(validity, daily, window_start=T("2009-01-01"), today=T("2026-11-30"))
     assert list(out["price_status"]) == ["ok", "suspect_illiquid"]
     assert out.loc[0, "median_dollar_volume"] == 5e7
+
+
+def test_price_overrides_require_source_and_known_status():
+    from qcs.data.prices import apply_price_overrides
+
+    validity = pd.DataFrame(
+        {
+            "ticker": ["DD"],
+            "start": [T("1996-01-02")],
+            "end": [T("2017-09-01")],
+            "price_status": ["ok"],
+        }
+    )
+    ov = pd.DataFrame(
+        {
+            "ticker": ["DD"],
+            "start": [T("1996-01-02")],
+            "price_status": ["other_company"],
+            "source": ["Dow"],
+        }
+    )
+    out = apply_price_overrides(validity, ov)
+    assert out.loc[0, "price_status"] == "other_company"
+    with pytest.raises(ValueError, match="source"):
+        apply_price_overrides(validity, ov.assign(source=""))
+    with pytest.raises(ValueError, match="inconnus"):
+        apply_price_overrides(validity, ov.assign(price_status="bof"))
+    with pytest.raises(ValueError, match="sans intervalle"):
+        apply_price_overrides(validity, ov.assign(ticker="ZZZ"))
