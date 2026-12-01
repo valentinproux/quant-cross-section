@@ -630,3 +630,57 @@ MSE : différences non significatives entre la plupart des modèles appris et HA
 5. **Déciles** : biais de R1 plus proche de 1 que celui de R0 pour au moins 8 signaux sur 11.
 6. **R1 contre R2** : R1 mieux calibré que R2 pour la majorité des signaux.
 7. **Aucun** essai n'atteint un Sharpe dégonflé > 0,95.
+
+## 2026-12-01 — Correction d'un défaut de reproductibilité (phase 2C)
+
+**Découvert par le contrôle pré-inscrit de 3C** (« R0 doit redonner exactement 2C ») : écart de 5×10⁻⁴ sur un rendement mensuel. Diagnostic par élimination :
+- deux exécutions dans un même processus : identiques ;
+- deux processus, un seul fil de calcul : encore différents (2,7×10⁻⁵) ;
+- deux processus avec `PYTHONHASHSEED` fixé : **identiques**.
+
+**Cause** : l'univers de chaque date était un `set` Python. L'ordre de parcours d'un `set` de chaînes change d'un processus à l'autre (hachage aléatoire), donc l'ordre des actions transmis à l'optimiseur aussi. Dans les problèmes presque dégénérés (solutions « approchées » du solveur), un ordre différent change d'infimes arrondis, et l'écart se propage via les poids précédents.
+
+**Correction** : actions triées avant la construction du modèle de risque (`run_optimized.risk_models`). Phase 2C recalculée (`--rerun` : pas de nouvelle inscription, second résultat ajouté au registre). Effet sur 2C : Sharpe net ±0,001 au plus, rotation ±0,0001, biais ±0,003. Aucune conclusion ne change.
+
+**Leçon** : la reproductibilité ne se résume pas à fixer des graines aléatoires ; un ordre d'itération non déterministe suffit à la casser. C'est un contrôle pré-inscrit qui l'a révélé.
+
+## 2026-12-01 — Phase 3C : résultats (confrontés à la pré-inscription du commit 4aae0b3)
+
+**Fait**
+- `qcs.portfolio.risk.adjust_specific_risk` : variance propre × (prévision à 22 j / variance réalisée sur 252 j), ratio borné [0,25 ; 4].
+- `python -m qcs.portfolio.run_vol_risk` : R0 (2C), R1 (LSTM), R2 (HAR groupé Duan) ; contrôle R0 = 2C (écart 0 après correction) ; 22 essais inscrits (77 au registre).
+- Prévision disponible pour 100 % des actions aux dates de formation.
+- 1 nouveau test (134 au total).
+
+**Résultats** (portefeuilles optimisés κ = 1, 11 signaux, 2013-2025)
+
+| Moyenne sur 11 signaux | R0 | R1 (LSTM) | R2 (HAR) |
+|---|---|---|---|
+| \|biais − 1\| (optimisés) | 0,184 | 0,240 | 0,214 |
+| Signaux mieux calibrés que R0 | — | 1 / 11 | 4 / 11 |
+| \|vol. réalisée − 10 %\| | 1,50 % | 1,49 % | 1,61 % |
+| Sharpe net 20 pb | −0,011 | −0,006 | −0,007 |
+| Rotation | 0,270 | 0,258 | 0,277 |
+| \|biais − 1\| (déciles, annexe) | 0,135 | 0,138 | 0,108 |
+
+Rentabilité (le seul signal à alpha) : Sharpe net 0,61 (R0), 0,67 (R1), 0,64 (R2) ; DSR 0,41 / 0,50 / 0,45 (77 essais).
+
+**Confrontation aux attentes**
+1. |biais − 1| baisse d'au moins 30 % de R0 à R1 : ❌ (+30 % : la calibration se **dégrade**).
+2. Volatilité réalisée plus proche de 10 % avec R1 : ❌ (inchangée).
+3. Sharpe net inchangé (±0,05) : ✅ (+0,005 en moyenne).
+4. Rotation +10 à +30 % avec R1 : ❌ (−5 %).
+5. Déciles : R1 mieux calibré que R0 pour ≥ 8/11 : ❌ (5/11 ; en revanche R2 : 9/11).
+6. R1 mieux calibré que R2 pour la majorité : ❌ (2/11).
+7. Aucun DSR > 0,95 : ✅ (max 0,50).
+
+**Lecture**
+- **Une meilleure prévision de volatilité individuelle ne corrige pas le modèle de risque du portefeuille.** Dans un portefeuille diversifié (≈ 400 positions), les risques propres se compensent largement. La sous-estimation du risque (biais > 1) vient surtout de la structure de covariance (facteurs) et de la malédiction de l'optimiseur, qui se concentre là où le modèle se trompe. Modifier le niveau du risque propre, même avec la meilleure prévision de 3B, ne touche pas cette source.
+- **Le LSTM fait même pire que HAR ici** : ses prévisions varient davantage d'un mois à l'autre, et l'optimiseur exploite ces variations (il se déplace vers les actions dont le risque prévu baisse).
+- **Sur les déciles, non optimisés, l'ajustement HAR aide un peu** (0,135 → 0,108) : sans optimiseur pour exploiter les erreurs, une prévision plus réactive améliore légèrement la calibration.
+- **Leçon de recherche** : un modèle meilleur sur sa propre métrique (QLIKE, prévision univariée) n'améliore pas forcément le système dans lequel on l'insère. C'est le résultat qui manquait pour boucler la phase 3, et il est négatif.
+- Piste pour plus tard (à pré-inscrire si on la teste) : prévoir la volatilité des **facteurs** (et du marché) plutôt que des actions, puisque c'est la partie commune qui domine le risque d'un portefeuille diversifié.
+
+**Conclusion de la phase 3** : la volatilité est prévisible, et le deep learning séquentiel y apporte un gain réel à 22 jours (+7 à +9 % au-delà d'un HAR à information égale). Mais ce gain de prévision individuelle ne se transmet pas au risque d'un portefeuille diversifié et optimisé.
+
+**Prochaine étape** : phase 4 (deep learning sur les rendements) selon le cadrage, ou une phase 3D pré-inscrite sur la volatilité des facteurs.

@@ -89,3 +89,18 @@ def test_turnover_penalty_reduces_trading():
 def test_factorrisk_portfolio_vol_zero_for_zero_weights():
     risk = FactorRisk(pd.Index(["A"]), np.zeros((1, 1)), np.eye(1), np.ones(1), np.zeros(1))
     assert risk.portfolio_vol(np.zeros(1)) == 0.0
+
+
+def test_adjust_specific_risk_scales_bounds_and_falls_back():
+    from qcs.portfolio.risk import adjust_specific_risk
+
+    tickers = pd.Index(["A", "B", "C", "D"])
+    risk = FactorRisk(tickers, np.ones((4, 1)), np.eye(1), np.full(4, 0.01), np.ones(4))
+    forecast = pd.Series({"A": 2e-4, "B": 1e-2, "C": np.nan})  # D absente
+    trailing = pd.Series({"A": 1e-4, "B": 1e-4, "C": 1e-4, "D": 1e-4})
+    adj, share = adjust_specific_risk(risk, forecast, trailing)
+    # A : ratio 2 ; B : ratio 100 borné à 4 ; C et D : pas de prévision → ratio 1.
+    assert np.allclose(adj.d, [0.02, 0.04, 0.01, 0.01])
+    assert share == 0.5
+    assert np.array_equal(adj.B, risk.B) and np.array_equal(adj.F, risk.F)
+    assert np.array_equal(adj.beta_mkt, risk.beta_mkt)

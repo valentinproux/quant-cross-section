@@ -21,8 +21,9 @@ Sommaire
 15. [Phase 2C — le portefeuille optimisé, expliqué](#15-phase-2c--le-portefeuille-optimisé-expliqué)
 16. [Phase 3A — prévoir la volatilité : mesures et modèles de référence](#16-phase-3a--prévoir-la-volatilité--mesures-et-modèles-de-référence)
 17. [Phase 3B — le machine learning et le deep learning sur la volatilité](#17-phase-3b--le-machine-learning-et-le-deep-learning-sur-la-volatilité)
-18. [Les commandes à connaître](#18-les-commandes-à-connaître)
-19. [Questions d'entretien que tu dois savoir traiter](#19-questions-dentretien-que-tu-dois-savoir-traiter)
+18. [Phase 3C — la prévision de volatilité dans le portefeuille](#18-phase-3c--la-prévision-de-volatilité-dans-le-portefeuille)
+19. [Les commandes à connaître](#19-les-commandes-à-connaître)
+20. [Questions d'entretien que tu dois savoir traiter](#20-questions-dentretien-que-tu-dois-savoir-traiter)
 9. [Glossaire](#glossaire)
 
 ---
@@ -815,7 +816,38 @@ Les modèles appris voient l'amplitude intrajournalière (Garman-Klass), pas HAR
 
 ---
 
-## 18. Les commandes à connaître
+## 18. Phase 3C — la prévision de volatilité dans le portefeuille
+
+Fichiers : `src/qcs/portfolio/risk.py` (`adjust_specific_risk`), `src/qcs/portfolio/run_vol_risk.py`. Résultats : `results/phase3c/`.
+
+### 18.1 L'idée
+En phase 2C, le modèle de risque **sous-estimait** le risque des portefeuilles (biais de 1 à 1,5). Ce modèle estime le risque propre de chaque action par sa moyenne des 12 derniers mois. En 3B, on a appris à prévoir la volatilité bien mieux que par une moyenne passée. Question naturelle : en injectant ces prévisions dans le modèle de risque, corrige-t-on la sous-estimation ?
+
+Concrètement, on multiplie le risque propre de chaque action par le rapport « volatilité prévue à 22 jours / volatilité de l'année passée », borné entre ×0,25 et ×4. Trois versions : R0 (sans ajustement, comme en 2C), R1 (prévision du LSTM), R2 (prévision de HAR, en témoin).
+
+### 18.2 Un bug de reproductibilité, trouvé par un contrôle
+Le protocole exigeait que R0 redonne *exactement* les résultats de 2C. Ce n'était pas le cas (écart de 0,05 % sur un mois). L'enquête :
+- même programme, deux fois : identique ;
+- deux programmes distincts : différent, même en limitant le calcul à un seul fil ;
+- deux programmes avec l'aléa de hachage de Python fixé : **identique**.
+
+La cause : la liste des actions de chaque date était un **`set`** Python. Par sécurité, Python mélange l'ordre de parcours des `set` de chaînes de caractères différemment à chaque lancement. L'optimiseur recevait donc les actions dans un ordre différent, ce qui changeait d'infimes arrondis dans les cas où le solveur trouvait une solution « approchée ». Comme chaque portefeuille dépend du précédent, l'écart se propageait.
+
+Correction : **trier** les actions. Effet sur les résultats de 2C : au millième près. Mais la leçon est importante : **la reproductibilité ne se résume pas à fixer les graines aléatoires.** Un ordre d'itération non déterministe suffit à la casser, et seul un contrôle d'égalité exacte l'a révélé.
+
+### 18.3 Le résultat : négatif
+- **La calibration ne s'améliore pas, elle se dégrade** avec le LSTM (erreur moyenne de 0,18 à 0,24 ; 1 signal amélioré sur 11).
+- La volatilité réalisée et le Sharpe ne changent pas.
+- Sur les portefeuilles par déciles (non optimisés), l'ajustement HAR aide un peu.
+
+### 18.4 Pourquoi
+Un portefeuille de 400 positions est **diversifié** : les risques propres des actions se compensent largement. Le risque qui reste, c'est le risque **commun**, porté par les facteurs et leurs corrélations. Améliorer la prévision du risque propre, même parfaitement, ne touche presque pas le risque du portefeuille. Et un optimiseur exploite les fluctuations des prévisions : quand une action « paraît » moins risquée, il l'achète, précisément là où la prévision peut se tromper.
+
+**La leçon générale** : un modèle meilleur sur sa propre métrique (la QLIKE d'une prévision par action) n'améliore pas forcément le système dans lequel on l'insère (le risque d'un portefeuille optimisé). Il faut toujours mesurer le gain *dans l'usage final*, ce que demandait justement le cadrage.
+
+---
+
+## 19. Les commandes à connaître
 
 Activer l'environnement (à faire à chaque nouveau terminal) :
 ```bash
@@ -902,6 +934,10 @@ Tests lents (réseaux) :
 ```bash
 pytest -m slow
 ```
+La prévision de volatilité dans le modèle de risque (phase 3C) :
+```bash
+python -m qcs.portfolio.run_vol_risk --tag v2
+```
 Comparer aux portefeuilles French « Big » :
 ```bash
 python -m qcs.backtest.compare_french
@@ -913,7 +949,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 
 ---
 
-## 19. Questions d'entretien que tu dois savoir traiter
+## 20. Questions d'entretien que tu dois savoir traiter
 
 1. **« Comment évitez-vous le look-ahead bias sur les fondamentaux ? »** On date chaque valeur par sa date de dépôt (`filed`) et non par sa fin de période, et on garde la première version publiée, pas la version révisée.
 2. **« Votre univers a-t-il un biais de survie ? »** Oui, en partie : composition historique du S&P 500, mais prix manquants pour certaines sociétés retirées. On le mesure par année dans `docs/biais.md` et on teste la sensibilité des résultats.
@@ -940,6 +976,8 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 23. **« Une erreur que vous avez faite ? »** La correction de Jensen dans un HAR en logarithmes : elle suppose des erreurs normales, alors qu'à 1 jour le log d'un rendement au carré suit une loi log-χ² ; elle surestime alors la variance d'un facteur 3. Corrigée par l'estimateur de Duan, en amendement daté, sans effacer le résultat pré-inscrit.
 24. **« Le deep learning marche-t-il en finance ? »** Pas pour prédire les rendements des grandes capitalisations (phase 2), mais oui pour la volatilité : un LSTM bat HAR de 5 à 15 % en QLIKE, significativement. Et une part importante de ce gain vient de l'information (l'amplitude intrajournalière) plutôt que du modèle ; la vraie valeur ajoutée des réseaux séquentiels apparaît à 22 jours.
 25. **« Comment savez-vous que votre modèle complexe apporte quelque chose ? »** En donnant au modèle simple la même information. Un HAR linéaire avec les variables Garman-Klass récupère l'essentiel du gain à 1 jour ; seuls les réseaux séquentiels gardent un gain net à 22 jours (+7 à +9 %).
+26. **« Une meilleure prévision de volatilité améliore-t-elle la gestion du risque d'un portefeuille ? »** Pas forcément. Injecter les prévisions du LSTM dans le risque propre du modèle factoriel a dégradé la calibration des portefeuilles optimisés : dans un portefeuille diversifié, c'est le risque commun (les facteurs) qui domine, et l'optimiseur exploite les fluctuations des prévisions.
+27. **« Comment garantissez-vous la reproductibilité ? »** Graines, configs, données brutes en écriture unique… et des contrôles d'égalité exacte entre exécutions. L'un d'eux a révélé qu'un `set` Python, parcouru dans un ordre qui change à chaque lancement, rendait l'optimisation non reproductible à 10⁻⁵ près. Correction : trier.
 
 ---
 
@@ -1002,6 +1040,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Hyperparamètre** — Réglage d'un modèle fixé avant l'apprentissage (pénalité, nombre d'arbres), choisi par validation.
 **Grinold (règle de)** — Rendement attendu = IC × volatilité × score du signal.
 **Garman-Klass** — Estimation de la variance du jour à partir de l'ouverture, du plus haut, du plus bas et de la clôture.
+**Hachage aléatoire (Python)** — Python mélange l'ordre interne des ensembles (`set`) de chaînes à chaque lancement ; un code qui parcourt un `set` n'est donc pas reproductible.
 **HAR** — Régression de la variance future sur la variance passée du jour, de la semaine et du mois.
 **Hash (sha256)** — Empreinte numérique unique d'un fichier.
 **Garde-fou (test de régression)** — Test qui vérifie une propriété déjà garantie, pour détecter une erreur introduite plus tard.
@@ -1042,6 +1081,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Pré-inscription** — Écrire ses attentes et son protocole avant de calculer les résultats.
 **Purge** — Écart laissé entre apprentissage et validation pour qu'aucune cible ne recoupe une feature.
 **QLIKE** — Perte relative pour évaluer une prévision de variance : RV/F − log(RV/F) − 1.
+**Risque commun / propre** — Partie de la volatilité d'une action expliquée par les facteurs (commune à toutes) / qui lui est propre ; la seconde se diversifie dans un portefeuille.
 **Rachat d'actions (buyback)** — L'entreprise rachète ses propres actions, ce qui réduit ses capitaux propres.
 **Rang cross-sectionnel** — Position d'une action parmi toutes celles de la même date, ramenée entre 0 et 1.
 **Registre des essais** — Liste en ajout seul de tout ce qui a été essayé, y compris les échecs.

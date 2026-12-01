@@ -71,7 +71,10 @@ def risk_models(cfg, dates: pd.DatetimeIndex, universe: dict, with_lw: bool = Tr
     out_f, out_lw = {}, {}
     for t in dates:
         win = excess.loc[:t].iloc[-WINDOW:]
-        cols = [c for c in universe[t] if c in win.columns]
+        # Ordre trié : l'ordre de parcours d'un set de chaînes change d'un processus à
+        # l'autre (hachage aléatoire de Python) et suffisait à rendre les résultats non
+        # reproductibles à ~1e-5 près (corrigé le 2026-12-01, voir le journal).
+        cols = sorted(c for c in universe[t] if c in win.columns)
         out_f[t] = factor_risk_model(win[cols], factors.loc[win.index])
         if with_lw:
             out_lw[t] = ledoit_wolf_cov(win[cols])
@@ -121,6 +124,12 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--tag", default="v1")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--rerun",
+        action="store_true",
+        help="recalcul d'essais déjà inscrits (après correction) : pas de nouvelle inscription, "
+        "un second résultat est ajouté au registre",
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     cfg = load_config()
@@ -157,12 +166,14 @@ def main() -> None:
     for name in names:
         for kappa in KAPPAS:
             tid = f"2C-{name}-k{kappa:g}-{args.tag}"
+            trials[(name, kappa)] = tid
+            if args.rerun:
+                continue
             registry.register(
                 tid, "optimized", f"Portefeuille optimisé sur {name}, κ = {kappa:g}",
                 {"signal": name, "kappa": kappa, "ic": 0.02, "cost_bps": 20, "max_weight": 0.02,
                  "max_gross": 2.0, "vol_target": 0.10, "risk_model": "FF6 + spécifique, 252 j"},
             )  # fmt: skip
-            trials[(name, kappa)] = tid
 
     rows, series, exantes, calib = [], {}, {}, []
     for name in names:

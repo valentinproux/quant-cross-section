@@ -69,6 +69,14 @@ gain comes from information (Garman-Klass intraday range) rather than the model:
 HAR with the same inputs recovers most of it at 1 and 5 days, while sequential networks keep
 a genuine +7-9% edge at 22 days.
 
+**Phase 3C (volatility forecasts in the portfolio risk model)** — scaling each stock's
+specific variance by the LSTM (or HAR) 22-day forecast does *not* fix the risk model's
+underestimation: calibration of optimized portfolios gets worse with the LSTM (mean
+|bias − 1| 0.18 → 0.24), Sharpe unchanged. In a diversified portfolio, common (factor) risk
+dominates and the optimizer exploits forecast fluctuations: a better single-stock forecast
+does not make a better portfolio risk model. A pre-registered exact-equality check also
+caught a reproducibility bug (hash-randomized `set` ordering), now fixed.
+
 **Main data limitation**: survivorship. Free sources have no prices for delisted firms:
 37% of index members lack usable prices at end-2009, 3% at end-2025. Measured by year and
 to be quantified against full-universe academic portfolios in phase 2.

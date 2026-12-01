@@ -87,3 +87,25 @@ def ledoit_wolf_cov(stock_ex: pd.DataFrame, min_obs: int = MIN_OBS) -> tuple[pd.
     x = x.fillna(x.mean())
     cov = LedoitWolf().fit(x.to_numpy()).covariance_ * DAYS_PER_MONTH
     return cols, cov
+
+
+RATIO_BOUNDS = (0.25, 4.0)
+
+
+def adjust_specific_risk(
+    risk: FactorRisk, forecast_var: pd.Series, trailing_var: pd.Series
+) -> tuple[FactorRisk, float]:
+    """Phase 3C : variance propre d_i × ratio_i, avec
+    ratio_i = variance prévue (moyenne quotidienne sur 22 séances) / variance réalisée
+    (moyenne quotidienne de r² sur 252 séances), borné à RATIO_BOUNDS.
+
+    Sans prévision ou sans historique pour une action, ratio = 1 (variance propre inchangée).
+    Les expositions B et la covariance des facteurs F ne changent pas.
+    Renvoie aussi la part des actions effectivement ajustées.
+    """
+    ratio = (forecast_var.reindex(risk.tickers) / trailing_var.reindex(risk.tickers)).to_numpy()
+    has = np.isfinite(ratio) & (ratio > 0)
+    ratio = np.where(has, np.clip(ratio, *RATIO_BOUNDS), 1.0)
+    return FactorRisk(risk.tickers, risk.B, risk.F, risk.d * ratio, risk.beta_mkt), float(
+        has.mean()
+    )
