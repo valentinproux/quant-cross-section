@@ -61,6 +61,14 @@ the median stock-year: GARCH models occasionally fail badly (stale prices, small
 HAR never does. Two documented post-hoc amendments: the pre-registered Jensen correction was
 wrong for log-χ² errors at 1 day (fixed with Duan's smearing), and robust (median) losses.
 
+**Phase 3B (learned volatility models, 2013-2025)** — global LightGBM, LSTM and temporal
+transformer (PyTorch), walk-forward with embargo, against pooled HAR (Duan). Deep learning
+works here, unlike for returns: the LSTM beats HAR by 5% / 13% / 15% in QLIKE at 1, 5 and
+22 days (Diebold-Mariano t from −8.7 to −14). A post-hoc decomposition shows much of the
+gain comes from information (Garman-Klass intraday range) rather than the model: a linear
+HAR with the same inputs recovers most of it at 1 and 5 days, while sequential networks keep
+a genuine +7-9% edge at 22 days.
+
 **Main data limitation**: survivorship. Free sources have no prices for delisted firms:
 37% of index members lack usable prices at end-2009, 3% at end-2025. Measured by year and
 to be quantified against full-universe academic portfolios in phase 2.

@@ -546,3 +546,59 @@ Aucune statistique de volatilité n'a encore été calculée sur nos données (h
 5. Le filtre de cours figés ramène les échecs de GARCH sous 5 couples (action, année) par horizon, sans changer le classement HAR / ML.
 6. **La combinaison est le meilleur modèle**, d'au moins 1 % de QLIKE sur le meilleur modèle seul, à tous les horizons.
 7. **Ordre de grandeur** : tous les gains sur HAR restent < 10 % de QLIKE. HAR capte l'essentiel de la prévisibilité.
+
+## 2026-12-01 — Phase 3B : résultats (confrontés à la pré-inscription du commit ef0dea0) et AMENDEMENT
+
+**Fait**
+- `qcs.volatility.features` : 19 variables point-in-time (dont VIX et séances depuis le dernier 10-K/10-Q disponible), filtre de cours figés.
+- `qcs.volatility.gbm` (LightGBM), `qcs.volatility.sequences` (séquences, numpy pur), `qcs.volatility.nets` (LSTM, transformer, PyTorch).
+- `python -m qcs.volatility.run_learners` : étapes en processus séparés (features → gbm → dryrun → nets → eval).
+- 2 072 784 lignes de variables, 1 697 462 origines ; ≈ 1,355 M prévisions évaluées par horizon.
+- 4 nouveaux tests rapides + 2 tests lents (`pytest -m slow` : déterminisme et apprentissage des réseaux) ; 133 tests rapides au total.
+
+**Contraintes et incidents d'implémentation**
+- **LightGBM et PyTorch ne cohabitent pas dans un même processus** : leurs runtimes OpenMP se bloquent (constaté, diagnostiqué par des sondes). Le code est découpé en modules qui ne se mélangent jamais, et les étapes tournent dans des processus séparés.
+- **Règle de calendrier appliquée** : une année d'entraînement des deux réseaux = 980 s ; projection annuelle 3,5 h > 3 h de budget → ré-entraînement **tous les 2 ans** (7 entraînements). Décision prise par le script avant toute évaluation sur le test.
+- Le transformer de 2025 a duré 4 h au lieu d'≈ 10 min (mise en veille de la machine) ; époques et perte normales, résultat non affecté.
+- Le transformer a besoin de beaucoup plus d'exemples que le LSTM pour apprendre (test synthétique : corrélation 0,25 avec 6 000 exemples, 0,999 avec 30 000).
+
+**Résultats** (échantillon filtré, commun à tous les modèles, 2013-2025)
+
+| Modèle | QLIKE h=1 / 5 / 22 | Gain vs HAR groupé Duan | DM t (QLIKE) | QLIKE médiane (action, année) |
+|---|---|---|---|---|
+| Naïf | 1,799 / 0,694 / 0,516 | −6 % / −20 % / −47 % | +13,7 / +12,0 / +5,7 | 1,698 / 0,584 / 0,339 |
+| GJR-GARCH | 1,779 / 0,679 / 0,567 | −5 % / −18 % / −61 % | +4,0 / +3,7 / +3,1 | 1,612 / 0,487 / 0,224 |
+| HAR groupé Duan (référence) | 1,694 / 0,577 / 0,352 | — | — | 1,623 / 0,507 / 0,246 |
+| LightGBM | 1,624 / 0,505 / 0,328 | +4,2 % / +12,5 % / +6,8 % | −11,7 / −13,1 / −1,1 | 1,560 / 0,445 / 0,205 |
+| **LSTM** | **1,606 / 0,501 / 0,297** | **+5,2 % / +13,2 % / +15,5 %** | **−14,0 / −10,2 / −8,7** | **1,545 / 0,439 / 0,196** |
+| Transformer | 1,627 / 0,505 / 0,303 | +4,0 % / +12,5 % / +13,7 % | −9,4 / −8,9 / −4,5 | 1,563 / 0,440 / 0,196 |
+| Combinaison | 1,616 / 0,507 / 0,329 | +4,6 % / +12,1 % / +6,4 % | −16,7 / −13,1 / −2,1 | 1,558 / 0,450 / 0,224 |
+
+MSE : différences non significatives entre la plupart des modèles appris et HAR (DM entre −2,1 et +1,1).
+
+**Importances (LightGBM, gain moyen)** : h=1 : GK 5 j 34 %, GK 22 j 25 %, RV 22 j 10 %, VIX 7 % ; h=5 : GK 22 j 50 %, GK 5 j 18 %, RV 22 j 15 % ; h=22 : GK 22 j 55 %, RV 22 j 16 %, GK 5 j 12 %, dépôt comptable 4 %, volatilité du marché 3 %.
+
+**AMENDEMENT n° 1 (post-hoc, 2026-12-01) : HAR enrichi de Garman-Klass.** Les modèles appris utilisent l'amplitude intrajournalière (Garman-Klass) que HAR ignore, et les importances montrent qu'elle domine. Pour séparer *information* et *modèle*, on ajoute un HAR linéaire groupé avec les mêmes variables GK, sur les mêmes fenêtres, avec la correction de Duan (`qcs.volatility.har_gk_posthoc`).
+
+| Horizon | Gain HAR → HAR+GK (information) | Gain au-delà de HAR+GK (modèle) |
+|---|---|---|
+| 1 jour | +3,9 % | LSTM +1,3 % (t −5,6) ; LightGBM +0,2 % (n.s.) ; transformer 0 % (n.s.) |
+| 5 jours | +8,6 % | LightGBM +4,3 % (t −6,5) ; LSTM +5,0 % (−4,8) ; transformer +4,3 % (−3,7) |
+| 22 jours | +7,2 % | **LSTM +8,9 % (t −3,7) ; transformer +7,1 % (−6,3)** ; LightGBM −0,4 % (n.s.) |
+
+**Confrontation aux attentes**
+1. LightGBM bat HAR : +2-5 % à h = 1 et 5 (DM significatif), +1-3 % à h = 22 : ✅ à h = 1 (4,2 %) ; ❌ en ampleur à h = 5 (12,5 %, bien plus qu'attendu) ; ❌ à h = 22 (6,8 %, mais DM non significatif).
+2. Gains plus grands pour les petites capitalisations et en stress : partiellement. Stress ✅ à h = 1 et 5, ❌ à h = 22 pour LightGBM (mais ✅ pour le LSTM : +23 % en stress contre +15 % en calme). Petites capitalisations ✅ à h = 22 seulement.
+3. LSTM ≈ LightGBM (< 2 %) ; transformer ≤ LSTM : ✅ à h = 1 et 5 ; ❌ à h = 22 (le LSTM fait 9 points de mieux) ; transformer ≤ LSTM ✅ partout.
+4. Importances (RV_m, GK, volatilité du marché ; VIX et dépôt comptable à court terme) : GK et RV_m ✅ ; volatilité du marché faible (≤ 3 %) ❌ ; VIX ✅ à h = 1 ; dépôt comptable plutôt à h = 22 ❌.
+5. Le filtre ramène les échecs de GARCH sous 5 par horizon : ❌. Le filtre n'écarte que 207 origines : les cours figés d'Amcor étaient surtout *avant* son entrée dans l'indice, donc dans la fenêtre d'**estimation** de GARCH, pas dans les jours de prévision. Un filtre utile devrait porter sur la fenêtre d'estimation.
+6. La combinaison est le meilleur modèle (≥ 1 %) : ❌. Le LSTM seul fait mieux ; inclure HAR et LightGBM, plus faibles à 22 jours, dégrade la moyenne.
+7. Gains sur HAR < 10 % : ❌. 12 à 15 % à 5 et 22 jours.
+
+**Lecture**
+- **Le deep learning apporte un gain réel, significatif et robuste sur la volatilité** (contrairement aux rendements en phase 2) : le LSTM bat HAR de 5 à 15 % en QLIKE, à tous les horizons, en moyenne comme en médiane.
+- **Mais une grosse partie de ce gain vient de l'information, pas du modèle** : un simple HAR linéaire avec l'amplitude intrajournalière (Garman-Klass) récupère environ les trois quarts du gain à 1 jour et les deux tiers à 5 jours. Sans cette décomposition, on aurait attribué au deep learning un mérite qui revient aux données.
+- **La vraie valeur ajoutée des réseaux est à 22 jours** (+7 à +9 % au-delà de HAR+GK), et elle vient des modèles **séquentiels** (LSTM, transformer), pas de LightGBM : lire l'historique comme une séquence capte une dynamique que des moyennes à fenêtres fixes ratent.
+- Les gains sont surtout en QLIKE, pas en MSE : ils portent sur la précision *relative* au quotidien, pas sur les journées extrêmes.
+
+**Prochaine étape** : 3C (branchement de la meilleure prévision dans le modèle de risque du portefeuille), avec sa pré-inscription.

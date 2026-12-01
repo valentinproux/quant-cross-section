@@ -1,0 +1,7 @@
+{
+  "seconds_one_year": 980.0408091545105,
+  "projected_hours_annual": 3.539036255280177,
+  "budget_hours": 3.0,
+  "every": 2,
+  "rule": "pr\u00e9-inscrite : tous les 2 ans si > 3 h au total"
+}

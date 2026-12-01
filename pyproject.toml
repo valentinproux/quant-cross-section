@@ -34,10 +34,11 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra -m 'not network and not data'"
+addopts = "-ra -m 'not network and not data and not slow'"
 markers = [
     "network: test qui appelle une vraie API (désactivé par défaut, lancer avec -m network)",
     "data: contrôle sur les données construites (data/processed), lancer avec -m data",
+    "slow: entraînement de réseaux (plusieurs minutes), lancer avec -m slow",
 ]
 
 [tool.ruff]

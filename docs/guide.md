@@ -20,8 +20,9 @@ Sommaire
 14. [Phase 2B — les modèles en walk-forward, expliqué](#14-phase-2b--les-modèles-en-walk-forward-expliqué)
 15. [Phase 2C — le portefeuille optimisé, expliqué](#15-phase-2c--le-portefeuille-optimisé-expliqué)
 16. [Phase 3A — prévoir la volatilité : mesures et modèles de référence](#16-phase-3a--prévoir-la-volatilité--mesures-et-modèles-de-référence)
-17. [Les commandes à connaître](#17-les-commandes-à-connaître)
-18. [Questions d'entretien que tu dois savoir traiter](#18-questions-dentretien-que-tu-dois-savoir-traiter)
+17. [Phase 3B — le machine learning et le deep learning sur la volatilité](#17-phase-3b--le-machine-learning-et-le-deep-learning-sur-la-volatilité)
+18. [Les commandes à connaître](#18-les-commandes-à-connaître)
+19. [Questions d'entretien que tu dois savoir traiter](#19-questions-dentretien-que-tu-dois-savoir-traiter)
 9. [Glossaire](#glossaire)
 
 ---
@@ -777,7 +778,44 @@ Il répond à la question : « le modèle A est-il *significativement* meilleur 
 
 ---
 
-## 17. Les commandes à connaître
+## 17. Phase 3B — le machine learning et le deep learning sur la volatilité
+
+Fichiers : `src/qcs/volatility/features.py`, `gbm.py`, `sequences.py`, `nets.py`, `run_learners.py`, `eval_learners.py`, `har_gk_posthoc.py`. Résultats : `results/phase3b/`.
+
+### 17.1 Les variables
+En plus des moyennes de HAR, les modèles appris reçoivent : l'amplitude de la journée (Garman-Klass) et ses moyennes, les rendements passés et leur partie négative (effet de levier), le volume relatif, la volatilité du marché (SPY), le **VIX**, la taille, et le nombre de jours depuis le dernier rapport trimestriel (la volatilité monte autour des publications de résultats). Toutes sont connues à la clôture du jour de la prévision.
+
+Le **VIX**, c'est « l'indice de la peur » : la volatilité que les options sur le S&P 500 anticipent pour les 30 prochains jours. Il est calculé par le marché, donc il contient des anticipations, pas seulement le passé.
+
+### 17.2 Les trois modèles appris
+- **LightGBM global** : des arbres boostés, entraînés sur toutes les actions ensemble (un modèle « global » plutôt qu'un modèle par action). L'**arrêt précoce** stoppe l'ajout d'arbres dès que l'erreur de validation cesse de baisser : ici après 60 à 240 arbres, signe que le signal à apprendre est mince.
+- **LSTM** (*Long Short-Term Memory*) : un réseau **récurrent**. Il lit les 66 dernières séances une par une, comme les mots d'une phrase, et garde une « mémoire » qu'il met à jour à chaque pas. Il peut apprendre *quelles* séances passées comptent, au lieu d'utiliser des moyennes fixes.
+- **Transformer temporel** : la même idée que dans les modèles de langage. Un mécanisme d'**attention** permet à chaque séance de « regarder » toutes les autres et de pondérer leur importance. Il est plus puissant en théorie, mais plus gourmand en données (test : il apprend mal avec 6 000 exemples et parfaitement avec 30 000).
+- Les réseaux ont **une tête à 3 sorties** : un seul modèle prédit les trois horizons à la fois.
+
+### 17.3 Les contraintes réelles
+- **Conflit de bibliothèques** : LightGBM et PyTorch embarquent chacun leur propre moteur de calcul parallèle (OpenMP). Dans un même programme, PyTorch se bloquait. Après diagnostic par de petits scripts de test, on a découpé le code en modules qui ne se mélangent jamais, et on lance chaque étape dans un processus séparé. C'est typique d'un vrai projet : une bonne partie du travail consiste à faire *tourner* les choses.
+- **Le budget de calcul** : entraîner les deux réseaux prend 16 minutes par année sur CPU. Pour 13 années, cela dépassait le budget de 3 heures fixé à l'avance. La règle pré-inscrite a donc imposé un ré-entraînement **tous les 2 ans**. Fixer cette règle *avant* de voir les résultats évite la tentation de choisir le calendrier qui donne les meilleurs chiffres.
+
+### 17.4 Les résultats
+Contrairement aux rendements (phase 2), **le deep learning marche sur la volatilité** : le LSTM bat HAR de 5 % (1 jour), 13 % (5 jours) et 15 % (22 jours) en QLIKE, de façon très significative, en moyenne comme en médiane.
+
+### 17.5 La décomposition : information ou modèle ?
+Les modèles appris voient l'amplitude intrajournalière (Garman-Klass), pas HAR. Les importances de LightGBM montrent qu'elle domine. **Le gain vient-il du modèle, ou simplement d'une meilleure information ?** Pour répondre, on a ajouté (en post-hoc, étiqueté) un HAR linéaire qui reçoit les mêmes variables Garman-Klass :
+- **à 1 jour**, ce HAR enrichi récupère presque tout le gain (+3,9 % sur les +4 à 5 %) : c'est l'information qui compte ;
+- **à 5 jours**, il récupère les deux tiers (+8,6 % sur +12 à 13 %) ;
+- **à 22 jours**, les réseaux séquentiels gardent **+7 à +9 %** au-delà de HAR enrichi, et LightGBM rien. Lire l'historique comme une séquence capte une dynamique que des moyennes fixes ratent.
+
+**La leçon, très utile en entretien** : quand un modèle complexe bat un modèle simple, il faut toujours vérifier s'il a accès à plus d'information. Sinon, on attribue au modèle un mérite qui revient aux données.
+
+### 17.6 Ce qui n'a pas marché comme prévu
+- **La combinaison** (moyenne de HAR, LightGBM et LSTM) n'est pas la meilleure : à 22 jours, HAR et LightGBM, plus faibles, tirent la moyenne vers le bas. Combiner n'aide que si les modèles sont de qualité comparable.
+- **Le filtre de cours figés** n'a presque rien filtré (207 origines). Les cours figés d'Amcor étaient *avant* son entrée dans l'indice, dans les données qui servent à *estimer* GARCH, pas dans les jours de prévision. Bien viser un filtre demande de comprendre *où* le problème agit.
+- **Les gains dépassent 10 %**, au-delà de ma prudence pré-inscrite : sur la volatilité, il restait plus à gagner que je ne le pensais.
+
+---
+
+## 18. Les commandes à connaître
 
 Activer l'environnement (à faire à chaque nouveau terminal) :
 ```bash
@@ -852,6 +890,18 @@ python -m qcs.volatility.run_benchmarks --dry-run
 ```bash
 python -m qcs.volatility.run_benchmarks
 ```
+Volatilité, modèles appris (phase 3B ; ≈ 2 h 30, étapes en processus séparés) :
+```bash
+python -m qcs.volatility.run_learners
+```
+Décomposition information / modèle (post-hoc) :
+```bash
+python -m qcs.volatility.har_gk_posthoc
+```
+Tests lents (réseaux) :
+```bash
+pytest -m slow
+```
 Comparer aux portefeuilles French « Big » :
 ```bash
 python -m qcs.backtest.compare_french
@@ -863,7 +913,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 
 ---
 
-## 18. Questions d'entretien que tu dois savoir traiter
+## 19. Questions d'entretien que tu dois savoir traiter
 
 1. **« Comment évitez-vous le look-ahead bias sur les fondamentaux ? »** On date chaque valeur par sa date de dépôt (`filed`) et non par sa fin de période, et on garde la première version publiée, pas la version révisée.
 2. **« Votre univers a-t-il un biais de survie ? »** Oui, en partie : composition historique du S&P 500, mais prix manquants pour certaines sociétés retirées. On le mesure par année dans `docs/biais.md` et on teste la sensibilité des résultats.
@@ -888,6 +938,8 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 21. **« HAR ou GARCH pour prévoir la volatilité ? »** Sur 548 actions du S&P 500 (2013-2025), HAR gagne en moyenne à 5 et 22 jours (Diebold-Mariano significatif), mais GJR-GARCH est légèrement meilleur dans le cas médian. La différence vient de rares échecs catastrophiques de GARCH (cours figés, petites capitalisations) : l'atout de HAR, c'est la robustesse.
 22. **« Comment évalue-t-on une prévision de volatilité alors que la vraie volatilité est inobservable ? »** Avec une perte robuste au bruit de la mesure (QLIKE ou MSE, Patton 2011). La QLIKE est relative et peu sensible aux extrêmes ; la MSE est dominée par quelques journées (le 1 % des pires observations fait plus de 70 % de la MSE).
 23. **« Une erreur que vous avez faite ? »** La correction de Jensen dans un HAR en logarithmes : elle suppose des erreurs normales, alors qu'à 1 jour le log d'un rendement au carré suit une loi log-χ² ; elle surestime alors la variance d'un facteur 3. Corrigée par l'estimateur de Duan, en amendement daté, sans effacer le résultat pré-inscrit.
+24. **« Le deep learning marche-t-il en finance ? »** Pas pour prédire les rendements des grandes capitalisations (phase 2), mais oui pour la volatilité : un LSTM bat HAR de 5 à 15 % en QLIKE, significativement. Et une part importante de ce gain vient de l'information (l'amplitude intrajournalière) plutôt que du modèle ; la vraie valeur ajoutée des réseaux séquentiels apparaît à 22 jours.
+25. **« Comment savez-vous que votre modèle complexe apporte quelque chose ? »** En donnant au modèle simple la même information. Un HAR linéaire avec les variables Garman-Klass récupère l'essentiel du gain à 1 jour ; seuls les réseaux séquentiels gardent un gain net à 22 jours (+7 à +9 %).
 
 ---
 
@@ -915,6 +967,8 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Corrélation** — Mesure (de −1 à 1) de la tendance de deux séries à bouger ensemble.
 **Comparatif** — Chiffre d'une année passée repris dans un rapport plus récent, pour comparaison.
 **Cible (target)** — Ce que le modèle cherche à prédire ; ici, le rendement du mois suivant.
+**Arrêt précoce (early stopping)** — Arrêter l'entraînement quand l'erreur de validation cesse de baisser, pour limiter le surapprentissage.
+**Attention (mécanisme d')** — Chaque élément d'une séquence pondère l'importance de tous les autres (cœur du transformer).
 **Autofinancé** — Portefeuille dont les ventes à découvert financent les achats (coût net nul à la mise en place).
 **Clustering de volatilité** — Les périodes agitées se suivent, les périodes calmes aussi.
 **Commit (figer un)** — Télécharger une source à une version précise (identifiée par son SHA) pour garantir la reproductibilité.
@@ -959,6 +1013,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Intervalle semi-ouvert [a, b)** — Contient a, exclut b. Deux intervalles consécutifs ne se chevauchent jamais.
 **Levier brut** — Somme des positions en valeur absolue rapportée au capital (2 pour un long-short ±1).
 **Levier (effet de)** — Une baisse du prix augmente la volatilité future plus qu'une hausse.
+**LSTM** — Réseau récurrent qui lit une séquence pas à pas en mettant à jour une mémoire interne.
 **Linter** — Outil qui analyse le code pour trouver erreurs et problèmes de style.
 **Long-short** — Acheter les meilleures actions et vendre à découvert les pires.
 **Look-ahead bias** — Utiliser une information qui n'était pas encore disponible.
@@ -973,6 +1028,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Newey-West (t de)** — t de Student corrigé de l'autocorrélation et de l'hétéroscédasticité des observations.
 **Non-linéarité / interaction** — Effet d'une variable qui dépend de son niveau ou d'une autre variable.
 **Optimisation convexe** — Problème d'optimisation dont l'optimum global peut être trouvé exactement et rapidement.
+**OpenMP** — Bibliothèque de calcul parallèle ; deux versions dans un même programme peuvent se bloquer.
 **OHLC** — *Open, High, Low, Close* : prix d'ouverture, plus haut, plus bas et clôture.
 **Paquet (Python)** — Dossier de code importable.
 **Panel** — Tableau dates × actions : une ligne par (date, action).
@@ -1009,6 +1065,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Test unitaire** — Test d'une fonction sur de petites données construites à la main, dont on connaît la bonne réponse.
 **Test de troncature** — Recalculer une feature après avoir supprimé toutes les données postérieures à sa date : si elle change, elle regarde le futur.
 **Spearman (corrélation de)** — Corrélation calculée sur les rangs plutôt que sur les valeurs.
+**Transformer** — Réseau fondé sur l'attention, utilisé dans les modèles de langage et ici sur des séries temporelles.
 **Thread-safe** — Qui fonctionne correctement même avec plusieurs fils d'exécution en parallèle.
 **Ticker** — Symbole boursier (AAPL). Il peut changer ou être réutilisé.
 **Succession de CIK** — Même action, nouvelle entité juridique déclarante (Google Inc → Alphabet).
@@ -1017,6 +1074,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Tracking error** — Écart-type (annualisé) de la différence de rendement entre deux portefeuilles.
 **Turnover** — Part du portefeuille renouvelée à chaque rééquilibrage.
 **Univers** — Ensemble des titres éligibles à une date donnée.
+**VIX** — Volatilité implicite à 30 jours du S&P 500, déduite des prix des options (« indice de la peur »).
 **User-Agent** — Header qui identifie l'auteur d'une requête web.
 **Vintage (version)** — Version d'une base de données révisée dans le temps (ici, la version CRSP des facteurs).
 **Validation (interne)** — Sous-période de la fenêtre d'entraînement servant à choisir les hyperparamètres, sans toucher au test.
