@@ -684,3 +684,31 @@ Rentabilité (le seul signal à alpha) : Sharpe net 0,61 (R0), 0,67 (R1), 0,64 (
 **Conclusion de la phase 3** : la volatilité est prévisible, et le deep learning séquentiel y apporte un gain réel à 22 jours (+7 à +9 % au-delà d'un HAR à information égale). Mais ce gain de prévision individuelle ne se transmet pas au risque d'un portefeuille diversifié et optimisé.
 
 **Prochaine étape** : phase 4 (deep learning sur les rendements) selon le cadrage, ou une phase 3D pré-inscrite sur la volatilité des facteurs.
+
+## 2026-12-01 — Phase 4 : PRÉ-INSCRIPTION (commitée seule, avant tout code)
+
+**Question (CADRAGE §4.1 et §5)** : un réseau de neurones (MLP, puis un modèle plus ambitieux) prédit-il mieux les rendements mensuels relatifs que les baselines de la phase 2 ? Critère de fin : tableau comparatif **avec intervalles de confiance**.
+
+**Ce que je connais déjà** : phase 2 (seule la rentabilité tient après coûts ; composite, ridge et LightGBM n'apportent rien ; l'optimiseur neutralise les pertes) et phase 3 (le deep learning marche sur la volatilité, surtout grâce à l'information). La phase 4 garde **exactement les entrées de 2B** : aucune variable n'est ajoutée ou retirée au vu des résultats.
+
+**Protocole figé**
+- Entrées : les 8 rangs transversaux signés et leurs 8 indicateurs de valeur manquante (identiques à 2B).
+- Cible : `target_rank` centré ; perte d'entraînement : MSE.
+- Walk-forward identique à 2B : un modèle par année de test 2013 → 2025, entraînement jusqu'à octobre Y−1, validation sur les 24 derniers mois de la fenêtre (purge de 2 mois), arrêt précoce sur la perte de validation.
+- **Ensemble de 5 graines** (0 à 4) pour chaque modèle : la prédiction est la moyenne des 5 réseaux (réduction de la variance d'initialisation, pratique de Gu, Kelly et Xiu 2020).
+- **M3 — MLP** : 16 → 32 → 16 → 1, ReLU, dropout 0,2, weight decay 1e-3, Adam lr 1e-3, lots de 512, au plus 50 époques, patience 5.
+- **M4 — Attention transversale** : chaque date est un ensemble d'actions. Encodage de chaque action (16 → 32), puis 2 couches d'auto-attention *entre les actions d'une même date* (2 têtes, d = 32, dropout 0,2), puis une sortie linéaire par action. L'attention permet au modèle d'apprendre des effets *relatifs* (une action comparée aux autres du mois). Un lot = une date ; au plus 50 époques, patience 5, weight decay 1e-3, Adam lr 1e-3.
+- PyTorch seul dans le processus (pas de LightGBM), CPU, algorithmes déterministes.
+- **Évaluation** (identique à 2B) : IC de rang (t de Newey-West), long-short décile 10 − 1 en pondération égale et par capitalisation, coûts 0/10/20/30 pb, exécution décalée d'une séance, alpha FF5 + momentum ; **et** portefeuille optimisé de 2C (κ = 1, code corrigé).
+- **Intervalles de confiance** : bootstrap par blocs mobiles (blocs de 12 mois, 2 000 tirages, graine 42) pour le Sharpe net 20 pb et l'IC moyen, et pour les **différences** avec : composite, ridge, LightGBM (2B) et la référence « rentabilité seule » (non inscrite).
+- **Essais inscrits** : 2 modèles × 3 constructions (déciles EW, déciles VW, optimisé κ = 1) = **6 essais** (83 au total au registre).
+
+**Attentes**
+1. **MLP** : IC de rang entre 0,005 et 0,01, non significatif (|t| < 2) ; Sharpe net des déciles VW < 0.
+2. **Attention transversale** : pas meilleure que le MLP (IC à ±0,005) ; plus de dispersion entre graines (surapprentissage, ~150 dates d'entraînement seulement).
+3. **Aucun des deux ne bat la rentabilité seule** (2013-2025 : IC 0,021, Sharpe net 0,69 en VW) ; l'intervalle de confiance de la différence de Sharpe (modèle − rentabilité), déciles VW, exclut 0.
+4. **Optimisé (κ = 1)** : Sharpe net ramené près de 0 (|SR| < 0,3), comme les signaux sans alpha de 2C.
+5. **MLP contre LightGBM (2B)** : différence d'IC moyen à ±0,005, intervalle de confiance contenant 0.
+6. **Rotation des déciles** : entre 1,5 et 2,5 par mois (comme les modèles de 2B).
+7. **Aucun** essai n'atteint un Sharpe dégonflé > 0,95.
+8. **Ensemble** : l'IC de l'ensemble est ≥ à l'IC moyen des 5 graines prises séparément.
