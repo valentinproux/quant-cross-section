@@ -602,3 +602,31 @@ MSE : différences non significatives entre la plupart des modèles appris et HA
 - Les gains sont surtout en QLIKE, pas en MSE : ils portent sur la précision *relative* au quotidien, pas sur les journées extrêmes.
 
 **Prochaine étape** : 3C (branchement de la meilleure prévision dans le modèle de risque du portefeuille), avec sa pré-inscription.
+
+## 2026-12-01 — Phase 3C : PRÉ-INSCRIPTION (commitée seule, avant tout code)
+
+**Question (CADRAGE §4.3 et §5, phase 3 : « gain mesuré sur le portefeuille »)** : remplacer le risque propre historique du modèle de risque par une prévision de volatilité améliore-t-il la calibration du risque et la performance des portefeuilles optimisés de la phase 2C ?
+
+**Ce que je connais déjà** : en 2C, le modèle factoriel sous-estime le risque (statistique de biais 1,0 à 1,5) ; en 3B, le LSTM prévoit la volatilité à 22 jours mieux que HAR (+15 % en QLIKE). Rien n'a été calculé en combinant les deux.
+
+**Protocole figé**
+- Même optimiseur que 2C, configuration principale κ = 1 (IC 0,02, coût 20 pb, |w| ≤ 2 %, levier ≤ 2, volatilité ex ante ≤ 10 %, bêta nul), mêmes 11 signaux, mêmes dates de formation (2013-01 → 2025-11).
+- **Trois modèles de risque**, qui ne diffèrent que par la variance propre d_i :
+  - **R0** (référence, identique à 2C) : variance des résidus sur 252 séances ;
+  - **R1** : d_i × ratio_i, avec ratio_i = (prévision LSTM de la variance totale moyenne sur 22 séances, faite à la date de formation) / (variance totale réalisée de l'action sur les 252 séances jusqu'à la date de formation), ratio borné à [0,25 ; 4] ;
+  - **R2** : idem avec la prévision HAR groupé Duan (pour séparer « meilleure prévision » et « n'importe quel ajustement par une prévision »).
+  - Quand une prévision manque (origine filtrée pour cours figés, action hors échantillon), ratio = 1 (retour à R0).
+  - Les expositions B et la covariance des facteurs F restent celles de R0.
+- La règle de Grinold utilise, dans chaque variante, la volatilité propre de *sa* variante (cohérence entre rendement attendu et risque).
+- **Contrôle** : R0 doit redonner exactement les rendements de 2C (κ = 1).
+- **Essais inscrits** : R1 et R2 × 11 signaux = **22 essais** (77 au total au registre). R0 n'est pas réinscrit (c'est 2C).
+- **Mesures** : statistique de biais (écart-type de r / volatilité ex ante) et |biais − 1| ; volatilité réalisée et écart à la cible de 10 % ; Sharpe net 20 pb ; rotation ; bêta réalisé ; Sharpe dégonflé (77 essais). Étude annexe, non inscrite : calibration des portefeuilles par déciles (pondérés par la capitalisation) sous R0, R1, R2.
+
+**Attentes 3C**
+1. **Calibration** : la moyenne sur les 11 signaux de |biais − 1| des portefeuilles optimisés baisse d'au moins 30 % de R0 à R1 ; R2 améliore moins que R1.
+2. **Volatilité réalisée** plus proche de la cible de 10 % avec R1 qu'avec R0 (écart absolu moyen réduit).
+3. **Sharpe net** : pas de changement notable (différence moyenne R1 − R0 dans ±0,05). Un meilleur modèle de risque change le risque, pas l'alpha.
+4. **Rotation** : un peu plus élevée avec R1 (+10 à +30 %), car une prévision à 22 jours varie plus d'un mois à l'autre qu'une variance sur 252 séances.
+5. **Déciles** : biais de R1 plus proche de 1 que celui de R0 pour au moins 8 signaux sur 11.
+6. **R1 contre R2** : R1 mieux calibré que R2 pour la majorité des signaux.
+7. **Aucun** essai n'atteint un Sharpe dégonflé > 0,95.
