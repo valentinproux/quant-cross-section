@@ -716,3 +716,53 @@ Rentabilité (le seul signal à alpha) : Sharpe net 0,61 (R0), 0,67 (R1), 0,64 (
 ### Précision de protocole, phase 4 (2026-12-02, commitée avant tout résultat de test)
 
 « Walk-forward identique à 2B » est appliqué littéralement : l'arrêt précoce choisit le nombre d'époques sur la validation, puis chaque réseau est **ré-entraîné sur toute la fenêtre** (comme ridge et LightGBM en 2B). Sans cela, les réseaux de 2013 n'auraient vu que 10 mois, contre 35 pour les baselines. Erreur de la pré-inscription : elle évoquait « ~150 dates d'entraînement » ; ce n'est vrai que des dernières années (35 mois en 2013). Seules des pertes de *validation* ont été vues (essai à blanc sur 2013, sans registre) : ≈ 0,0836, à peine plus que 1/12 = 0,0833, la perte d'une prédiction constante.
+
+## 2026-12-02 — Phase 4 : résultats (confrontés à la pré-inscription a6c20f9, précisée par d0b7f73)
+
+**Fait**
+- `qcs.models.deep` : MLP et attention transversale, déterministes. `qcs.backtest.bootstrap` : blocs mobiles de 12 mois, appariés. `python -m qcs.models.run_deep` : étapes nets et eval en processus séparés.
+- 2 modèles × 13 années × 5 graines = 130 réseaux (époques choisies sur la validation, puis ré-entraînement sur toute la fenêtre). 6 essais inscrits avant entraînement (83 au registre).
+- Contrôle : prédictions 2013 (graine 0) recalculées dans un autre processus, écart 0.
+- 2 tests rapides (136 au total) et 2 lents : déterminisme, apprentissage, pas de mélange entre dates, indifférence à l'ordre des actions.
+
+**Résultats** (formations 2013-01 → 2025-11, 155 mois)
+
+| Modèle | Construction | IC (t) | Sharpe brut | Sharpe net 20 pb [IC 95 %] | Alpha (t) | Rotation | DSR |
+|---|---|---|---|---|---|---|---|
+| MLP | déciles EW | −0,003 (−0,3) | +0,05 | −0,28 [−0,75 ; +0,34] | −2,3 % (−0,8) | 1,92 | 0,01 |
+| MLP | déciles VW | idem | 0,00 | −0,33 [−0,76 ; +0,11] | −2,2 % (−0,9) | 2,07 | 0,00 |
+| MLP | optimisé κ = 1 | idem | +0,02 | −0,04 [−0,57 ; +0,69] | −0,6 % (−0,3) | 0,19 | 0,00 |
+| Attention | déciles EW | −0,007 (−0,7) | −0,52 | −0,89 [−1,32 ; −0,28] | −6,8 % (−2,4) | 1,73 | 0,00 |
+| Attention | déciles VW | idem | −0,64 | −0,96 [−1,36 ; −0,35] | −8,3 % (−2,6) | 1,85 | 0,00 |
+| Attention | optimisé κ = 1 | idem | −0,33 | −0,41 [−0,86 ; +0,11] | −2,9 % (−1,9) | 0,22 | 0,00 |
+
+**Différences avec les baselines** (modèle − baseline, intervalles à 95 % appariés)
+
+| Baseline | MLP, IC | MLP, Sharpe net VW | Attention, IC | Attention, Sharpe net VW |
+|---|---|---|---|---|
+| Composite | −0,012 [−0,037 ; +0,016] | +0,20 [−0,70 ; +1,11] | −0,016 [−0,039 ; +0,012] | −0,43 [−0,91 ; +0,38] |
+| Ridge | 0,000 [−0,006 ; +0,006] | +0,21 [−0,09 ; +0,54] | −0,005 [−0,015 ; +0,006] | −0,42 [−0,97 ; +0,19] |
+| LightGBM | −0,011 [−0,023 ; +0,001] | −0,22 [−0,70 ; +0,29] | −0,016 [−0,029 ; −0,001] | −0,85 [−1,44 ; −0,03] |
+| Rentabilité seule (référence non inscrite) | −0,024 [−0,043 ; −0,001] | −1,03 [−1,57 ; −0,52] | −0,028 [−0,046 ; −0,007] | −1,66 [−2,26 ; −0,86] |
+
+**Confrontation aux attentes** : 3 confirmées (3, 6, 7), 4 partielles (1, 2, 4, 5), 1 démentie (8).
+1. MLP, IC de 0,005 à 0,01, non significatif, Sharpe net VW < 0 : partiel. Non significatif ✅, net négatif ✅, mais IC *négatif* (−0,003) ❌.
+2. Attention pas meilleure, plus de dispersion entre graines : partiel. Écart d'IC −0,004 ✅ ; dispersion 2,5 fois plus forte sur la perte de validation ✅, mais égale sur l'IC de test (0,0023 contre 0,0022) ❌.
+3. Aucun ne bat la rentabilité seule, l'intervalle exclut 0 : ✅.
+4. Optimisé, |Sharpe net| < 0,3 : MLP ✅ (−0,04), attention ❌ (−0,41).
+5. MLP contre LightGBM, écart d'IC à ±0,005 et intervalle contenant 0 : intervalle ✅ (de justesse), écart ❌ (−0,011).
+6. Rotation 1,5-2,5 : ✅ (1,73 à 2,07).
+7. Aucun DSR > 0,95 : ✅ (max 0,01).
+8. Ensemble ≥ moyenne des graines : ❌ pour les deux (−0,0031 contre −0,0007 ; −0,0073 contre −0,0050).
+
+**Lecture**
+- **Aucun réseau ne prédit les rendements.** Sur la validation, la perte dépasse celle d'une prédiction constante (1/12) dans 45 % des entraînements pour le MLP, 80 % pour l'attention : le signal est trop faible pour être appris.
+- **L'attention est le pire modèle**, avec un alpha significativement négatif. C'est cohérent avec un surapprentissage (hypothèse, non testée). Inverser son signe après coup serait du snooping.
+- **Moyenner des graines n'aide pas quand il n'y a pas de signal** : on réduit la variance d'une prédiction sans contenu (interprétation).
+
+**Limites**
+- La rentabilité a été repérée en 2A sur une période qui recouvre ce test : l'écart en sa faveur est probablement surestimé.
+- Les intervalles ne sont pas corrigés du nombre de comparaisons (40 intervalles) ; un bootstrap de blocs de 12 mois sur 155 mois n'a qu'une dizaine de blocs indépendants. Les bornes proches de 0 ne prouvent rien.
+- Une seule architecture par famille, entrées limitées aux 8 features : le résultat ne dit pas que le deep learning échouerait avec plus de variables ou un univers plus large.
+
+**Prochaine étape** : phase 5 (extension LLM) selon le cadrage, avec sa pré-inscription.

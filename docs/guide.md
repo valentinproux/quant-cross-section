@@ -22,8 +22,9 @@ Sommaire
 16. [Phase 3A — prévoir la volatilité : mesures et modèles de référence](#16-phase-3a--prévoir-la-volatilité--mesures-et-modèles-de-référence)
 17. [Phase 3B — le machine learning et le deep learning sur la volatilité](#17-phase-3b--le-machine-learning-et-le-deep-learning-sur-la-volatilité)
 18. [Phase 3C — la prévision de volatilité dans le portefeuille](#18-phase-3c--la-prévision-de-volatilité-dans-le-portefeuille)
-19. [Les commandes à connaître](#19-les-commandes-à-connaître)
-20. [Questions d'entretien que tu dois savoir traiter](#20-questions-dentretien-que-tu-dois-savoir-traiter)
+19. [Phase 4 — le deep learning sur les rendements](#19-phase-4--le-deep-learning-sur-les-rendements)
+20. [Les commandes à connaître](#20-les-commandes-à-connaître)
+21. [Questions d'entretien que tu dois savoir traiter](#21-questions-dentretien-que-tu-dois-savoir-traiter)
 9. [Glossaire](#glossaire)
 
 ---
@@ -847,7 +848,46 @@ Un portefeuille de 400 positions est **diversifié** : les risques propres des a
 
 ---
 
-## 19. Les commandes à connaître
+## 19. Phase 4 — le deep learning sur les rendements
+
+Fichiers : `src/qcs/models/deep.py`, `run_deep.py`, `src/qcs/backtest/bootstrap.py`. Résultats : `results/phase4/`.
+
+### 19.1 Les deux réseaux
+- **MLP** (*perceptron multicouche*) : les 16 entrées passent dans deux couches de neurones (32 puis 16). Chaque neurone fait une somme pondérée, puis une fonction simple (**ReLU** : on garde les valeurs positives, on met les autres à zéro). Empiler des couches permet d'apprendre des effets non linéaires. Chaque action est traitée seule.
+- **Attention transversale** : chaque mois, le réseau reçoit **toutes les actions ensemble**, et l'**attention** lui permet de comparer chacune aux autres. Un test vérifie que l'ordre des actions n'a aucune influence et qu'un mois ne peut pas influencer un autre mois.
+
+Deux protections contre le surapprentissage : le **dropout** (éteindre au hasard 20 % des neurones pendant l'apprentissage) et le **weight decay** (pénaliser les gros poids, comme ridge).
+
+### 19.2 Une ambiguïté corrigée avant les résultats
+Une **époque** est un passage complet sur les données d'entraînement. L'arrêt précoce choisit leur nombre. Fallait-il ensuite ré-entraîner sur toute la fenêtre ? La pré-inscription disait « identique à 2B », où c'était le cas. Sans cela, les réseaux de 2013 n'auraient vu que 10 mois contre 35 pour ridge : comparaison injuste. La précision a été commitée avant tout résultat.
+
+### 19.3 L'ensemble de graines
+Un réseau dépend de son initialisation aléatoire. On en entraîne 5 et on moyenne leurs prédictions pour réduire ce bruit.
+
+### 19.4 Le bootstrap par blocs
+Un Sharpe mesuré sur 155 mois est incertain. Le **bootstrap** fabrique 2 000 historiques alternatifs en retirant au hasard des morceaux du vrai, et regarde comment le Sharpe varie. L'**intervalle de confiance à 95 %** garde les 95 % centraux. On tire des **blocs de 12 mois**, car des mois voisins sont liés. Pour comparer deux modèles, on tire les **mêmes mois** pour les deux (bootstrap **apparié**) : leurs mouvements communs s'annulent, et l'écart est mesuré bien plus précisément.
+
+### 19.5 Résultat : négatif
+| | IC (t) | Sharpe net VW [95 %] |
+|---|---|---|
+| MLP | −0,003 (−0,3) | −0,33 [−0,76 ; +0,11] |
+| Attention | −0,007 (−0,7) | −0,96 [−1,36 ; −0,35] |
+| *Rentabilité seule* | *0,021 (3,1)* | *0,69* |
+
+- Sur la validation, l'attention fait pire qu'une **prédiction constante** dans 80 % des entraînements : il n'y a presque rien à apprendre dans ces 8 signaux.
+- L'attention perd significativement. Inverser son signe après coup serait du **snooping**.
+- La moyenne des 5 graines ne fait pas mieux que les graines seules : moyenner réduit le bruit, mais ne crée pas de signal.
+
+### 19.6 Pourquoi ça marche sur la volatilité et pas ici
+La volatilité est persistante, donc il y a un signal fort à apprendre. Un rendement prévisible serait exploité, et donc effacé, par les investisseurs. Plus un modèle est souple, plus il apprend le bruit quand le signal est faible.
+
+### 19.7 Ce qu'on n'a pas le droit de conclure
+- Que le deep learning ne marche jamais sur les rendements : ici, 8 variables, ~400 grandes actions, une architecture par famille.
+- Que l'écart avec la rentabilité est exact : elle a été repérée en 2A sur une période qui recouvre le test, donc son avance est probablement surestimée.
+
+---
+
+## 20. Les commandes à connaître
 
 Activer l'environnement (à faire à chaque nouveau terminal) :
 ```bash
@@ -938,6 +978,10 @@ La prévision de volatilité dans le modèle de risque (phase 3C) :
 ```bash
 python -m qcs.portfolio.run_vol_risk --tag v2
 ```
+Deep learning sur les rendements (phase 4, ≈ 10 min) :
+```bash
+python -m qcs.models.run_deep --tag v2
+```
 Comparer aux portefeuilles French « Big » :
 ```bash
 python -m qcs.backtest.compare_french
@@ -949,7 +993,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 
 ---
 
-## 20. Questions d'entretien que tu dois savoir traiter
+## 21. Questions d'entretien que tu dois savoir traiter
 
 1. **« Comment évitez-vous le look-ahead bias sur les fondamentaux ? »** On date chaque valeur par sa date de dépôt (`filed`) et non par sa fin de période, et on garde la première version publiée, pas la version révisée.
 2. **« Votre univers a-t-il un biais de survie ? »** Oui, en partie : composition historique du S&P 500, mais prix manquants pour certaines sociétés retirées. On le mesure par année dans `docs/biais.md` et on teste la sensibilité des résultats.
@@ -978,6 +1022,8 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 25. **« Comment savez-vous que votre modèle complexe apporte quelque chose ? »** En donnant au modèle simple la même information. Un HAR linéaire avec les variables Garman-Klass récupère l'essentiel du gain à 1 jour ; seuls les réseaux séquentiels gardent un gain net à 22 jours (+7 à +9 %).
 26. **« Une meilleure prévision de volatilité améliore-t-elle la gestion du risque d'un portefeuille ? »** Pas forcément. Injecter les prévisions du LSTM dans le risque propre du modèle factoriel a dégradé la calibration des portefeuilles optimisés : dans un portefeuille diversifié, c'est le risque commun (les facteurs) qui domine, et l'optimiseur exploite les fluctuations des prévisions.
 27. **« Comment garantissez-vous la reproductibilité ? »** Graines, configs, données brutes en écriture unique… et des contrôles d'égalité exacte entre exécutions. L'un d'eux a révélé qu'un `set` Python, parcouru dans un ordre qui change à chaque lancement, rendait l'optimisation non reproductible à 10⁻⁵ près. Correction : trier.
+28. **« Avez-vous essayé le deep learning sur les rendements ? »** Oui : un MLP et une attention entre actions, en ensembles de 5 graines, walk-forward pré-inscrit. IC négatifs et non significatifs, perte de validation proche de celle d'une constante. Avec 8 variables et ~400 actions, le signal est trop faible ; sur la volatilité, persistante, le même type de modèle marche.
+29. **« Comment savez-vous qu'un écart de Sharpe est réel ? »** Bootstrap par blocs de 12 mois, apparié (mêmes mois pour les deux stratégies). Limites : une dizaine de blocs indépendants sur 155 mois, et pas de correction du nombre de comparaisons.
 
 ---
 
@@ -997,6 +1043,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Book-to-market** — Valeur comptable des fonds propres divisée par la capitalisation boursière.
 **Boosting** — Méthode qui enchaîne de nombreux petits modèles, chacun corrigeant les erreurs des précédents (LightGBM).
 **Biais (statistique de, risque)** — Écart-type des rendements réalisés divisés par la volatilité prévue ; 1 = modèle bien calibré, > 1 = risque sous-estimé.
+**Bootstrap par blocs** — Estimer l'incertitude en rééchantillonnant des morceaux consécutifs de l'historique.
 **Branche (git)** — Ligne de développement parallèle.
 **Cache** — Copie locale d'une donnée pour ne pas la retélécharger.
 **Capitalisation** — Prix de l'action × nombre d'actions.
@@ -1007,6 +1054,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Cible (target)** — Ce que le modèle cherche à prédire ; ici, le rendement du mois suivant.
 **Arrêt précoce (early stopping)** — Arrêter l'entraînement quand l'erreur de validation cesse de baisser, pour limiter le surapprentissage.
 **Attention (mécanisme d')** — Chaque élément d'une séquence pondère l'importance de tous les autres (cœur du transformer).
+**Attention transversale** — Attention appliquée entre les actions d'une même date.
 **Autofinancé** — Portefeuille dont les ventes à découvert financent les achats (coût net nul à la mise en place).
 **Clustering de volatilité** — Les périodes agitées se suivent, les périodes calmes aussi.
 **Commit (figer un)** — Télécharger une source à une version précise (identifiée par son SHA) pour garantir la reproductibilité.
@@ -1024,6 +1072,9 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **ETF** — Fonds coté en bourse qui réplique un indice (SPY réplique le S&P 500).
 **Étiquette de repli** — Étiquette XBRL utilisée quand l'étiquette préférée est absente.
 **Exercice (fiscal)** — Période comptable de 12 mois (ou 52/53 semaines) ; ne coïncide pas toujours avec l'année civile.
+**Dropout** — Éteindre au hasard des neurones pendant l'apprentissage, contre le surapprentissage.
+**Ensemble (de graines)** — Moyenne de réseaux identiques initialisés différemment.
+**Époque** — Passage complet sur les données d'entraînement.
 **Embargo** — Période laissée vide entre entraînement et test pour éviter les fuites.
 **Environnement virtuel** — Installation Python isolée propre à un projet.
 **Facteur** — Caractéristique commune qui explique une partie des rendements (taille, value, momentum…).
@@ -1048,6 +1099,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **HAR** — Modèle de volatilité qui combine les volatilités passées sur 1 jour, 1 semaine et 1 mois.
 **Header HTTP** — Information jointe à une requête web.
 **IC (Information Coefficient)** — Corrélation de rang entre prédictions et rendements réalisés.
+**Intervalle de confiance** — Plage de valeurs compatibles avec les données ; s'il contient 0, l'effet n'est pas établi.
 **JSON** — Format texte de données structurées.
 **Intervalle semi-ouvert [a, b)** — Contient a, exclut b. Deux intervalles consécutifs ne se chevauchent jamais.
 **Levier brut** — Somme des positions en valeur absolue rapportée au capital (2 pour un long-short ±1).
@@ -1059,6 +1111,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Malédiction de l'optimiseur** — Un optimiseur se concentre là où les estimations sont le plus fausses, et sous-estime donc son propre risque.
 **Modèle factoriel de risque** — Covariance des actions expliquée par quelques facteurs communs plus un risque propre (Σ = B F Bᵀ + D).
 **Mémoire longue** — Autocorrélation qui décroît très lentement (en loi de puissance) avec le retard.
+**MLP** — Réseau de neurones à couches successives (perceptron multicouche).
 **Merge** — Intégrer une branche dans une autre.
 **Mock** — Imitation d'un service externe dans un test.
 **Momentum 12-1** — Rendement des 12 derniers mois en excluant le dernier.
@@ -1090,6 +1143,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Rendement de détention** — Rendement d'une action entre deux dates d'exécution du portefeuille.
 **Rendement de radiation (delisting return)** — Rendement d'une action le mois où elle quitte la cote ; absent des données gratuites.
 **Rendement total** — Variation de cours + dividendes reçus, rapportée au cours de la veille.
+**ReLU** — Fonction d'un neurone : garde les valeurs positives, met les autres à zéro.
 **Rendement en excès** — Rendement moins taux sans risque : la rémunération du risque pris.
 **Reclassement** — Changement de présentation des comptes passés (activité abandonnée, nouvelle ventilation) sans erreur d'origine.
 **Retraitement** — Modification après coup d'un chiffre déjà publié (correction d'erreur, changement de méthode, reclassement).
@@ -1121,6 +1175,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Variance réalisée** — Moyenne des rendements au carré sur une période ; mesure (bruitée) de la variance.
 **Volatilité** — Ampleur des variations de prix (écart-type des rendements).
 **Walk-forward** — Validation où l'on entraîne sur le passé et teste sur la période suivante, en avançant dans le temps.
+**Weight decay** — Pénalité sur la taille des poids d'un réseau (équivalent de ridge).
 **Winsorisation** — Ramener les valeurs extrêmes à un seuil (par exemple le 1er et le 99e percentile) pour limiter leur influence.
 **XBRL** — Format où chaque chiffre d'un rapport financier est étiqueté pour les machines.
 **YAML** — Format texte lisible pour les fichiers de configuration.

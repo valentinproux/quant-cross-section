@@ -77,6 +77,12 @@ dominates and the optimizer exploits forecast fluctuations: a better single-stoc
 does not make a better portfolio risk model. A pre-registered exact-equality check also
 caught a reproducibility bug (hash-randomized `set` ordering), now fixed.
 
+**Phase 4 (deep learning on returns, 2013-2025)** — MLP and cross-sectional attention
+(5-seed ensembles, same inputs and walk-forward as 2B, block-bootstrap confidence intervals).
+Neither predicts returns: rank IC −0.003 (t = −0.3) and −0.007 (t = −0.7), net Sharpe (VW
+deciles) −0.33 [−0.76, 0.11] and −0.96 [−1.36, −0.35]. Validation losses are close to a
+constant prediction. Scope: 8 features, about 400 large caps, one architecture per family.
+
 **Main data limitation**: survivorship. Free sources have no prices for delisted firms:
 37% of index members lack usable prices at end-2009, 3% at end-2025. Measured by year and
 to be quantified against full-universe academic portfolios in phase 2.
