@@ -766,3 +766,39 @@ Rentabilité (le seul signal à alpha) : Sharpe net 0,61 (R0), 0,67 (R1), 0,64 (
 - Une seule architecture par famille, entrées limitées aux 8 features : le résultat ne dit pas que le deep learning échouerait avec plus de variables ou un univers plus large.
 
 **Prochaine étape** : phase 5 (extension LLM) selon le cadrage, avec sa pré-inscription.
+
+## 2026-12-02 — Phase 5 : PRÉ-INSCRIPTION (commitée seule, avant tout code)
+
+**Question (CADRAGE §1 et §5)** : un signal tiré du texte des 10-K apporte-t-il de l'information **au-delà** des facteurs classiques ? Critère de fin : gain marginal mesuré au-delà des facteurs.
+
+**Ce que je connais déjà** : les résultats des phases 2 à 4, sur la même période de rendements. Aucun signal textuel n'a été calculé. Seules des mesures de faisabilité ont été faites (tailles et nombres de dépôts, aucun rendement) : 9 292 10-K pour 603 CIK, dont **7 231 utiles** (de 27 mois avant la première présence dans le panel à la dernière) ; échantillon de 36 : 59 000 mots au médian, ≈ 33 Go bruts mais ≈ 2 Go compressés ; 9,6 Go libres sur le disque ; Apple M4, 16 Go.
+
+**Hypothèse économique** : « Lazy Prices » (Cohen, Malloy et Nguyen, 2020). Une entreprise qui modifie beaucoup son rapport d'une année sur l'autre signale souvent un problème que le marché intègre lentement. On est **long les textes stables, short les textes qui changent**. Les 8-K (131 665 dépôts) sont laissés de côté : ils ne se comparent pas d'une année sur l'autre.
+
+**La fuite propre aux modèles de langage.** Un modèle entraîné sur des textes récents peut avoir appris ce qui est arrivé ensuite à une entreprise ; dater les dépôts ne l'empêche pas. Parades :
+1. **on ne demande aucun jugement au modèle** : il sert seulement à mesurer si deux textes de la même entreprise se ressemblent ;
+2. un **témoin sans aucun modèle entraîné** (T1, comptage de mots) : il ne peut rien savoir du futur ;
+3. pour le signal à embeddings (T2), la **conclusion porte sur la période postérieure à la publication du modèle** : premier dépôt public d'`all-MiniLM-L6-v2` le 2021-08-30 (historique Hugging Face), donc formations de 2021-09 à 2025-11, **51 mois**. Les mois antérieurs sont publiés à part, étiquetés « contaminés ». La révision et le hash des poids seront enregistrés ; si les poids ont été modifiés après cette date, le début de la période propre est repoussé d'autant.
+
+**Protocole figé**
+- **Dépôts** : 10-K uniquement (ni 10-K/A ni 10-KT), document principal, téléchargé depuis `sec.gov/Archives` avec le client SEC (débit, retries, cache brut compressé en écriture unique). Un dépôt illisible est compté, pas remplacé.
+- **Disponibilité** : séance suivant la date de dépôt (règle de la phase 1). À la date de formation t, on prend le 10-K disponible le plus récent, à condition qu'il ait été déposé depuis moins de 425 jours ; on le compare au 10-K précédent de la même entité (successions de CIK comprises, dépôts du prédécesseur antérieurs à la succession), déposé 250 à 480 jours plus tôt. Sinon : signal manquant.
+- **Texte** : suppression des balises, scripts, styles et en-têtes iXBRL, minuscules, espaces normalisés ; les nombres sont retirés.
+- **T1 (témoin lexical)** : similarité cosinus des fréquences de mots (tf) du document entier entre les deux rapports.
+- **T2 (embeddings)** : Items 1A et 7 extraits par leurs titres (dernière occurrence suivie d'au moins 500 mots avant l'item suivant ; sinon section manquante, et signal manquant si les deux manquent dans l'un des rapports) ; morceaux de 200 mots ; embedding moyen normalisé par section ; cosinus entre les deux rapports, moyenné sur les sections présentes dans les deux. Règle de calcul, fixée avant tout résultat : si un chronométrage projette plus de 3 h, on ne garde que 60 morceaux par section, régulièrement espacés.
+- **Univers et cibles** : panel mensuel, formations 2013-01 → 2025-11 (155 mois). Les signaux sont transformés en rangs, orientés positivement (similaire = long).
+- **Mesure principale, le gain marginal** : régression transversale chaque mois (Fama-MacBeth) de `target_rank` sur le rang textuel, les 8 rangs classiques et leurs indicateurs de valeur manquante, sur les actions ayant un signal textuel ; moyenne du coefficient du signal textuel et t de Newey-West (6 retards). Seuil : |t| > 2.
+- **Mesures secondaires** : IC de rang, déciles (EW, VW), optimisé κ = 1, coûts 0/10/20/30 pb, exécution décalée, alpha FF5 + momentum, Sharpe dégonflé, intervalles de confiance (bootstrap par blocs de la phase 4) ; corrélation avec les 8 signaux ; couverture par année.
+- **Essais inscrits** : 2 signaux × 3 constructions = **6 essais** (89 au registre), avant tout calcul de performance.
+
+**Puissance, évaluée avant résultat** : avec l'écart-type mensuel d'IC observé en 2A (0,087 pour le signal le moins dispersé, 0,145 au médian), l'erreur-type d'un IC moyen est de 0,007 à 0,012 sur 155 mois, et de **0,013 à 0,021 sur 51 mois environ**. Seul un IC supérieur à ≈ 0,025 serait détectable sur la période propre de T2 : un résultat non significatif y sera **inconclusif**, et non la preuve d'une absence d'effet.
+
+**Attentes**
+1. Couverture : signal T1 disponible pour au moins 85 % des lignes à partir de 2013, T2 pour au moins 70 % (extraction des items imparfaite).
+2. T1 : IC entre 0 et 0,010, non significatif (|t| < 2) : l'anomalie est publiée depuis 2020 et plus faible sur les grandes capitalisations.
+3. Gain marginal (Fama-MacBeth) de T1 et de T2 sur 155 mois : |t| < 2.
+4. T2 sur la période propre (51 mois) : |t| < 2, inconclusif.
+5. T1 et T2 corrélés positivement entre eux (rang, 0,3 à 0,7) et peu corrélés aux 8 signaux (|corrélation| < 0,15 chacun).
+6. Rotation faible (signal annuel) : moins de 0,6 par mois pour les déciles.
+7. Pas de contraste net entre période contaminée et période propre pour T2 (écart d'IC < 0,01) : la similarité ne laisse guère de prise à la connaissance du futur.
+8. Aucun Sharpe dégonflé > 0,95.
