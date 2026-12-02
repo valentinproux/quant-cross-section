@@ -808,5 +808,5 @@ Rentabilité (le seul signal à alpha) : Sharpe net 0,61 (R0), 0,67 (R1), 0,64 (
 - Un document de moins de **5 000 mots** est compté comme illisible (souvent un renvoi vers une annexe) : signal manquant.
 - Le « 10-K précédent » est le plus récent déposé 250 à 480 jours avant. Si le rapport disponible le plus récent n'a pas de précédent, le signal est manquant (pas de repli sur un rapport plus ancien).
 - Fama-MacBeth : le signal textuel est un rang centré parmi les actions qui l'ont, sans imputation ; un indicateur constant un mois donné est ignoré ce mois-là. Le coefficient est aussi publié sans les contrôles, à titre descriptif.
-- Période propre de T2 : formations à partir du 2021-08-31, soit du 2021-08-31 au 2025-11-28. La première est le lendemain de la publication du modèle : **52 mois** et non 51 comme écrit dans la pré-inscription.
+- Période propre de T2 : formations de 2021-09 à 2025-11 (51 mois), comme pré-inscrit.
 - Modèle : poids d'origine `pytorch_model.bin` (2021-08-30, inchangés depuis d'après l'historique Hugging Face ; sha256 c3a85f23…53baf256), et non la conversion `safetensors` de 2024. Moyenne des tokens, 256 tokens au plus par morceau de 200 mots.
