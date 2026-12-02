@@ -712,3 +712,7 @@ Rentabilité (le seul signal à alpha) : Sharpe net 0,61 (R0), 0,67 (R1), 0,64 (
 6. **Rotation des déciles** : entre 1,5 et 2,5 par mois (comme les modèles de 2B).
 7. **Aucun** essai n'atteint un Sharpe dégonflé > 0,95.
 8. **Ensemble** : l'IC de l'ensemble est ≥ à l'IC moyen des 5 graines prises séparément.
+
+### Précision de protocole, phase 4 (2026-12-02, commitée avant tout résultat de test)
+
+« Walk-forward identique à 2B » est appliqué littéralement : l'arrêt précoce choisit le nombre d'époques sur la validation, puis chaque réseau est **ré-entraîné sur toute la fenêtre** (comme ridge et LightGBM en 2B). Sans cela, les réseaux de 2013 n'auraient vu que 10 mois, contre 35 pour les baselines. Erreur de la pré-inscription : elle évoquait « ~150 dates d'entraînement » ; ce n'est vrai que des dernières années (35 mois en 2013). Seules des pertes de *validation* ont été vues (essai à blanc sur 2013, sans registre) : ≈ 0,0836, à peine plus que 1/12 = 0,0833, la perte d'une prédiction constante.
