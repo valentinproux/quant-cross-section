@@ -83,6 +83,13 @@ Neither predicts returns: rank IC −0.003 (t = −0.3) and −0.007 (t = −0.7
 deciles) −0.33 [−0.76, 0.11] and −0.96 [−1.36, −0.35]. Validation losses are close to a
 constant prediction. Scope: 8 features, about 400 large caps, one architecture per family.
 
+**Phase 5 (10-K text, 2013-2025)** — "Lazy Prices": year-over-year similarity of annual
+reports, 7,231 10-Ks from EDGAR. A model-free word-count control (T1) and sentence embeddings
+of Items 1A and 7 (T2, `all-MiniLM-L6-v2`), with conclusions for T2 restricted to the 51
+months after the model's release, to rule out a language model "knowing the future". Neither
+adds information beyond the 8 classic signals: Fama-MacBeth t = 0.9 (T1) and −0.5 (T2); the
+post-release window is underpowered, hence inconclusive. Best deflated Sharpe 0.16 (89 trials).
+
 **Main data limitation**: survivorship. Free sources have no prices for delisted firms:
 37% of index members lack usable prices at end-2009, 3% at end-2025. Measured by year and
 to be quantified against full-universe academic portfolios in phase 2.
@@ -115,6 +122,7 @@ src/qcs/
   data/             download clients, point-in-time construction, panel checks
   features/         market and accounting features, panel assembly
   models/           (phase 2+) ridge, LightGBM, neural nets
+  text/             (phase 5) 10-K download, parsing, text similarity signals
   volatility/       (phase 3) HAR, GARCH, ML / DL volatility forecasts
   portfolio/        (phase 2) decile and optimized portfolio construction
   backtest/         (phase 2) backtest engine with transaction costs

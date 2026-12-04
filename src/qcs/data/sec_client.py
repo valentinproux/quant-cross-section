@@ -34,10 +34,13 @@ from qcs.data.http import (
 
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 DATA_BASE_URL = "https://data.sec.gov"
+ARCHIVES_URL = "https://www.sec.gov/Archives/edgar/data"
 
 # 403 : la SEC répond parfois 403 (et non 429) quand le débit est dépassé.
 RETRYABLE_STATUS = DEFAULT_RETRYABLE | {403}
 
+_ACCESSION_RE = re.compile(r"^\d{10}-\d{2}-\d{6}$")
+_DOCUMENT_RE = re.compile(r"^[\w.-]+\.(htm|html|txt)$", re.IGNORECASE)
 _SUBMISSIONS_PAGE_RE = re.compile(r"^CIK\d{10}-submissions-\d{3}\.json$")
 
 # Noms historiques, gardés pour les appelants existants.
@@ -141,19 +144,31 @@ class SecClient:
         url = f"{DATA_BASE_URL}/api/xbrl/companyfacts/CIK{c}.json"
         return self.get_json(f"companyfacts/CIK{c}.json", url, refresh=refresh)
 
+    def document(self, cik: int | str, accession: str, filename: str) -> bytes:
+        """Document brut d'un dépôt (HTML ou texte), mis en cache tel quel."""
+        if not _DOCUMENT_RE.match(filename) or not _ACCESSION_RE.match(accession):
+            raise ValueError(f"Document inattendu : {accession!r} / {filename!r}")
+        folder = f"{int(normalize_cik(cik))}/{accession.replace('-', '')}"
+        url = f"{ARCHIVES_URL}/{folder}/{filename}"
+        return self.cache.get(f"archives/{folder}/{filename}", lambda: self._download_raw(url))
+
     # ------------------------------------------------------------------ transport
 
     def get_json(self, key: str, url: str, *, refresh: bool = False) -> dict[str, Any]:
         """JSON de `url`, depuis le cache si possible (voir SnapshotCache.get)."""
         return json.loads(self.cache.get(key, lambda: self._download(url), refresh=refresh))
 
-    def _download(self, url: str) -> tuple[bytes, dict[str, Any]]:
+    def _download_raw(self, url: str) -> tuple[bytes, dict[str, Any]]:
         resp = fetch(
             self._session, url, limiter=self._limiter, policy=self._policy, sleep=self._sleep
         )
+        return resp.content, {"url": url, "status": resp.status_code}
+
+    def _download(self, url: str) -> tuple[bytes, dict[str, Any]]:
+        content, meta = self._download_raw(url)
         # Contrôle avant d'écrire : un HTML d'erreur servi en 200 ne doit pas entrer en cache.
         try:
-            json.loads(resp.content)
+            json.loads(content)
         except ValueError as e:
             raise SecError(f"Réponse non JSON pour {url}") from e
-        return resp.content, {"url": url, "status": resp.status_code}
+        return content, meta

@@ -25,7 +25,7 @@ dev = [
     "ruff>=0.6",
 ]
 # Installées plus tard, au fil des phases.
-ml = ["scikit-learn>=1.5", "lightgbm>=4.3", "torch>=2.3"]
+ml = ["scikit-learn>=1.5", "lightgbm>=4.3", "torch>=2.3", "transformers>=4.44"]
 econ = ["arch>=7.0", "statsmodels>=0.14"]
 portfolio = ["cvxpy>=1.5"]
 

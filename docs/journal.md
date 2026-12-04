@@ -810,3 +810,39 @@ Rentabilité (le seul signal à alpha) : Sharpe net 0,61 (R0), 0,67 (R1), 0,64 (
 - Fama-MacBeth : le signal textuel est un rang centré parmi les actions qui l'ont, sans imputation ; un indicateur constant un mois donné est ignoré ce mois-là. Le coefficient est aussi publié sans les contrôles, à titre descriptif.
 - Période propre de T2 : formations de 2021-09 à 2025-11 (51 mois), comme pré-inscrit.
 - Modèle : poids d'origine `pytorch_model.bin` (2021-08-30, inchangés depuis d'après l'historique Hugging Face ; sha256 c3a85f23…53baf256), et non la conversion `safetensors` de 2024. Moyenne des tokens, 256 tokens au plus par morceau de 200 mots.
+
+## 2026-12-04 — Phase 5 : résultats
+
+**Fait** : client SEC étendu aux documents d'archive ; téléchargement des 7 231 10-K (0 échec) ; analyse hors ligne (1 document illisible ; Item 1A trouvé à 92 %, Item 7 à 77 %) ; T1 (cosinus tf, 6 667 paires) ; T2 (embeddings `all-MiniLM-L6-v2` sur MPS, chronométrage projeté à 0,78 h, donc **sans** limite de morceaux, 6 435 paires) ; régression de Fama-MacBeth ; 6 essais inscrits avant tout calcul (**89 au registre**).
+
+**Incident de code** (corrigé, sans effet de méthode) : un indicateur de valeur manquante constant sur toute une sous-période n'était jamais estimé, et le t de Newey-West plantait sur la colonne vide. `fama_macbeth` renvoie désormais NaN dans ce cas (test ajouté). L'inscription des essais saute ceux déjà inscrits, pour qu'une relance n'inscrive rien deux fois.
+
+**Résultats** (`results/phase5/`)
+
+| | T1 | T2 |
+|---|---|---|
+| Couverture 2013-2025 | 98,6 à 99,7 % | 94,3 à 97,1 % |
+| IC, 155 mois (t) | 0,0078 (1,66) | −0,0021 (−0,52) |
+| IC contaminé, 104 mois / propre, 51 mois | 0,0053 / 0,0131 (t 2,34) | −0,0069 / 0,0077 |
+| **Fama-MacBeth avec contrôles, 155 mois (t)** | **0,0035 (0,87)** | **−0,0020 (−0,52)** |
+| Fama-MacBeth avec contrôles, période propre (t) | 0,0032 (0,59) | 0,0065 (0,92) |
+| Sharpe net 20 pb EW / VW / optimisé | 0,32 / 0,07 / 0,20 | −0,05 / 0,25 / 0,32 |
+| Alpha FF5+mom, meilleur (t) | 2,9 %/an (1,69), EW | 3,1 %/an (2,68), optimisé |
+| Rotation EW / VW / optimisé | 0,43 / 0,44 / 0,14 | 0,41 / 0,40 / 0,14 |
+| DSR, meilleur | 0,16 | 0,11 |
+
+Corrélations de rang : T1-T2 0,22 ; avec les 8 signaux, |ρ| ≤ 0,08 (T1) et ≤ 0,05 (T2).
+
+**Confrontation aux attentes**
+1. ✔ Couverture T1 ≥ 85 % et T2 ≥ 70 %.
+2. ✔ IC de T1 = 0,008, entre 0 et 0,010, |t| = 1,7 < 2.
+3. ✔ Gain marginal sur 155 mois : t = 0,87 (T1) et −0,52 (T2).
+4. ✔ T2 propre : t = 0,92, **inconclusif** (puissance insuffisante sous ≈ 0,025 d'IC).
+5. ✘ en partie : faible corrélation aux 8 signaux tenue, mais T1-T2 = 0,22 < 0,3. Les deux mesurent des choses différentes (document entier par les mots contre deux sections par le sens), et T1 est écrasé par les mots courants (médiane 0,9987).
+6. ✔ Rotation 0,40 à 0,44 par mois (< 0,6).
+7. ✘ Écart d'IC propre/contaminé de T2 = 0,015 > 0,01, mais **dans le sens opposé à une fuite** (meilleur sur la période propre) ; les deux IC sont non significatifs.
+8. ✔ Aucun DSR > 0,95 (max 0,16).
+
+**Lecture.** Le texte des 10-K, mesuré par similarité d'une année sur l'autre, n'apporte pas d'information au-delà des 8 facteurs sur le S&P 500 2013-2025. Deux chiffres attirent l'œil et ne doivent **pas** être mis en avant : l'IC de T1 sur les 51 derniers mois (t = 2,3, mais t = 0,6 avec contrôles, et la période propre ne concerne que T2) et l'alpha de T2 optimisé (t = 2,7, mesure secondaire, DSR 0,11). Explications plausibles : anomalie publiée (document de travail dès 2018), grandes capitalisations très suivies, extraction de l'Item 7 imparfaite.
+
+**Prochaine étape** : phase 6 (rapport, README, nettoyage).

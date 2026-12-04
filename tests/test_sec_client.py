@@ -148,3 +148,16 @@ def test_real_company_tickers(tmp_path):
     client = Real.from_env()
     data = client.company_tickers()
     assert any(row["ticker"] == "AAPL" for row in data.values())
+
+
+@responses.activate
+def test_document_is_cached_raw_and_names_are_validated(tmp_path):
+    url = "https://www.sec.gov/Archives/edgar/data/320193/000032019323000106/aapl-20230930.htm"
+    responses.get(url, body="<html>10-K</html>")
+    client, _ = make_client(tmp_path)
+    args = (320193, "0000320193-23-000106", "aapl-20230930.htm")
+    assert client.document(*args) == b"<html>10-K</html>"
+    assert client.document(*args) == b"<html>10-K</html>" and len(responses.calls) == 1
+    for bad in ["../x.htm", "a.exe", "a/b.htm"]:
+        with pytest.raises(ValueError):
+            client.document(320193, "0000320193-23-000106", bad)

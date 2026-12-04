@@ -225,3 +225,20 @@ Script : `python -m qcs.data.check_panels` → `data/processed/panel_checks.json
 - L'écart de +0,63 %/an en faveur de nos actions est cohérent avec le biais de survie (§1, §3) et avec la différence d'univers (S&P 500 contre toutes les actions américaines). On ne peut pas séparer ces deux effets avec ce seul chiffre.
 - Le seuil de 60 % de lignes complètes a été fixé **avant** la mesure et passe de justesse. Il sert de garde-fou contre une régression (une étiquette XBRL perdue, par exemple) et n'a pas été ajusté après coup.
 - Le seuil de volume (1,25 × la normale) est une heuristique. Les 29 sauts ont des volumes entre 1,3 et 60 fois la normale.
+
+## 9. Texte des 10-K (phase 5, téléchargement du 2026-12-02)
+
+| Mesure | Valeur |
+|---|---|
+| 10-K utiles téléchargés | 7 231 (584 entités), 0 échec |
+| Documents illisibles (< 5 000 mots) | 1 |
+| Item 1A trouvé | 92 % des rapports |
+| Item 7 trouvé | 77 % (65 à 75 % avant 2020, 82 à 85 % après) |
+| Paires de rapports successifs | T1 : 6 667 ; T2 : 6 435 |
+| Couverture du panel 2013-2025 | T1 : 99 % ; T2 : 95 % |
+
+**Biais et limites.**
+- **Survie** : seules les entreprises présentes dans le panel ont des rapports ; une entreprise qui disparaît avant son rapport suivant n'a pas de signal sur ses derniers mois.
+- **Extraction des sections** : l'Item 7 fait 1 543 mots au médian. Un renvoi interne (« voir Item 8 ») coupe souvent la section trop tôt. La règle pré-inscrite n'a pas été modifiée après coup ; la meilleure détection de l'Item 7 depuis 2020 rend T2 un peu moins comparable dans le temps.
+- **Documents incorporés par renvoi** : certaines entreprises placent leur MD&A dans une annexe (exhibit 13) ; seul le document principal est analysé.
+- **Connaissance du futur par le modèle** (`all-MiniLM-L6-v2`, publié le 2021-08-30) : les mois antérieurs à 2021-09 sont étiquetés « contaminés ». T2 n'y fait pas mieux que sur la période propre (IC −0,007 contre 0,008), ce qui n'indique pas de fuite.

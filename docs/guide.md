@@ -23,8 +23,9 @@ Sommaire
 17. [Phase 3B — le machine learning et le deep learning sur la volatilité](#17-phase-3b--le-machine-learning-et-le-deep-learning-sur-la-volatilité)
 18. [Phase 3C — la prévision de volatilité dans le portefeuille](#18-phase-3c--la-prévision-de-volatilité-dans-le-portefeuille)
 19. [Phase 4 — le deep learning sur les rendements](#19-phase-4--le-deep-learning-sur-les-rendements)
-20. [Les commandes à connaître](#20-les-commandes-à-connaître)
-21. [Questions d'entretien que tu dois savoir traiter](#21-questions-dentretien-que-tu-dois-savoir-traiter)
+20. [Phase 5 — le texte des rapports annuels (« Lazy Prices »)](#20-phase-5--le-texte-des-rapports-annuels--lazy-prices-)
+21. [Les commandes à connaître](#21-les-commandes-à-connaître)
+22. [Questions d'entretien que tu dois savoir traiter](#22-questions-dentretien-que-tu-dois-savoir-traiter)
 9. [Glossaire](#glossaire)
 
 ---
@@ -887,7 +888,64 @@ La volatilité est persistante, donc il y a un signal fort à apprendre. Un rend
 
 ---
 
-## 20. Les commandes à connaître
+## 20. Phase 5 — le texte des rapports annuels (« Lazy Prices »)
+
+Fichiers : `src/qcs/text/` (`filings.py`, `parse.py`, `embed.py`, `signals.py`, `run_text.py`), `src/qcs/backtest/fama_macbeth.py`. Résultats : `results/phase5/`.
+
+### 20.1 L'idée
+Chaque année, une entreprise cotée dépose un **10-K** à la SEC : son rapport annuel, environ 60 000 mots. D'une année à l'autre, la plupart des entreprises le recopient presque à l'identique. L'article « Lazy Prices » (Cohen, Malloy et Nguyen, 2020) montre que celles qui le **modifient beaucoup** ont ensuite de moins bons rendements. Le changement trahit souvent un problème (nouveau risque, litige, changement de direction), et les investisseurs, qui ne relisent pas 60 000 mots, le remarquent tard. Stratégie : **long les textes stables, short les textes qui changent**.
+
+Deux sections comptent particulièrement :
+- l'**Item 1A** (*Risk Factors*) : la liste des risques que l'entreprise reconnaît ;
+- l'**Item 7** (*MD&A*, analyse de la direction) : le commentaire des résultats par la direction.
+
+### 20.2 Les deux signaux
+- **T1, le témoin lexical.** On compte les mots de chaque rapport (fréquences, ou **tf** pour *term frequency*), puis on mesure la **similarité cosinus** entre les deux comptages. Imagine chaque rapport comme une flèche dans un espace à une dimension par mot du dictionnaire : le cosinus vaut 1 si les flèches pointent dans la même direction (mêmes proportions de mots), moins sinon. Aucun modèle entraîné : T1 ne peut rien savoir du futur.
+- **T2, les embeddings.** Un **embedding** est une liste de nombres (ici 384) qui résume le **sens** d'un texte : deux phrases qui disent la même chose avec des mots différents ont des embeddings proches. On découpe les Items 1A et 7 en morceaux de 200 mots, un petit **transformer** pré-entraîné (`all-MiniLM-L6-v2`, 22 millions de paramètres) les transforme en embeddings, on en fait la moyenne par section, puis on compare les deux années par cosinus. Le modèle découpe le texte en **tokens** (morceaux de mots) et en lit au plus 256 par morceau.
+
+### 20.3 La fuite propre aux modèles de langage
+Dater correctement les dépôts ne suffit plus. Un modèle entraîné en 2021 sur des textes du web a pu « lire » ce qui est arrivé ensuite aux entreprises de 2015. Trois parades, toutes pré-inscrites :
+1. on ne demande **aucun jugement** au modèle (pas de « cette entreprise va-t-elle bien ? ») : il mesure seulement si deux textes se ressemblent ;
+2. un **témoin sans modèle** (T1) ;
+3. une **période propre** : le modèle a été publié le 30 août 2021, donc seuls les mois de 2021-09 à 2025-11 (51 mois) sont à l'abri. Les mois antérieurs sont publiés à part, étiquetés « contaminés ». On a vérifié le **hash** (empreinte numérique) des poids : ce sont bien ceux de 2021.
+
+### 20.4 La mesure principale : la régression de Fama-MacBeth
+Un signal textuel pourrait « marcher » seulement parce qu'il ressemble à un facteur déjà connu (par exemple, les entreprises en croissance changent plus leur rapport). On veut son **gain marginal**, c'est-à-dire ce qu'il apporte **en plus** des 8 signaux classiques.
+
+**Fama-MacBeth** : chaque mois, on fait une régression du classement des rendements du mois suivant sur le signal textuel **et** les 8 signaux (plus leurs indicateurs de valeur manquante). Le coefficient du signal textuel mesure son effet « toutes choses égales par ailleurs ». On obtient 155 coefficients, un par mois ; on en prend la moyenne et un t de Newey-West. Seuil pré-inscrit : |t| > 2.
+
+### 20.5 Ce qu'on a mesuré
+Données : 7 231 10-K téléchargés, 0 échec, 1 seul illisible. Item 1A trouvé dans 92 % des rapports, Item 7 dans 77 %.
+
+| | T1 (mots) | T2 (embeddings) |
+|---|---|---|
+| Couverture du panel | 99 % | 95 % |
+| IC, 155 mois (t) | 0,008 (1,7) | −0,002 (−0,5) |
+| **Gain marginal Fama-MacBeth, 155 mois (t)** | **0,0035 (0,9)** | **−0,0020 (−0,5)** |
+| Gain marginal, période propre, 51 mois (t) | 0,0032 (0,6) | 0,0065 (0,9) |
+| Sharpe net 20 pb, déciles EW / VW / optimisé | 0,32 / 0,07 / 0,20 | −0,05 / 0,25 / 0,32 |
+| Sharpe dégonflé, le meilleur | 0,16 | 0,11 |
+
+**Conclusion : aucun des deux signaux n'apporte d'information significative au-delà des 8 facteurs.** Sur la période propre de T2, le résultat est **inconclusif** : avec 51 mois, seul un IC supérieur à ≈ 0,025 aurait été détectable (calcul de puissance fait avant les résultats).
+
+### 20.6 Les attentes pré-inscrites
+6 attentes sur 8 tenues.
+- ✔ Couverture (T1 ≥ 85 %, T2 ≥ 70 %), IC de T1 entre 0 et 0,010 non significatif, gain marginal non significatif, T2 propre inconclusif, rotation < 0,6 par mois (0,40 à 0,44), aucun Sharpe dégonflé > 0,95.
+- ✘ **T1 et T2 moins corrélés que prévu** (0,22, contre 0,3 à 0,7 attendus). Les deux mesurent des choses différentes : T1 compare tout le document par ses mots, T2 seulement deux sections par leur sens. Et T1 est très « tassé » (médiane 0,9987) car les mots courants dominent le comptage.
+- ✘ **Écart d'IC propre/contaminé de T2 : 0,015**, au-delà du seuil de 0,01. Mais **dans le sens inverse d'une fuite** : T2 fait *mieux* sur la période propre (0,008) que sur la période contaminée (−0,007). Un modèle qui « connaîtrait le futur » ferait l'inverse. Les deux IC sont non significatifs : c'est du bruit.
+
+### 20.7 Les pièges à éviter en lisant ces chiffres
+- **T1 seul sur la période propre** a un t de 2,3. Ce n'est pas la mesure principale (la période propre ne concerne que T2, T1 n'a pas de modèle), et le t tombe à 0,6 avec les contrôles : l'effet vient de facteurs connus. Le mettre en avant serait du **snooping**.
+- **T2 optimisé** a un alpha de t = 2,7 : c'est une mesure secondaire parmi des dizaines, et son Sharpe dégonflé vaut 0,11.
+- Pourquoi l'anomalie disparaît ici : elle est publiée depuis 2020 (et connue depuis 2018 en document de travail), elle est plus faible sur les grandes capitalisations, et notre extraction des sections est imparfaite (l'Item 7 fait 1 543 mots au médian : un renvoi du type « voir Item 8 » coupe souvent la section trop tôt).
+
+### 20.8 Deux incidents pratiques
+- **Le disque.** 7 231 rapports font ≈ 2 Go compressés. Le téléchargement s'arrête de lui-même sous 1,5 Go libres, et reprend grâce au cache.
+- **La mise en veille.** `caffeinate` empêche la veille automatique, pas celle due au capot fermé : le calcul des embeddings, prévu pour 45 minutes, a duré un jour et demi.
+
+---
+
+## 21. Les commandes à connaître
 
 Activer l'environnement (à faire à chaque nouveau terminal) :
 ```bash
@@ -982,6 +1040,14 @@ Deep learning sur les rendements (phase 4, ≈ 10 min) :
 ```bash
 python -m qcs.models.run_deep --tag v2
 ```
+Le texte des 10-K (phase 5 : ≈ 1 h 30 de téléchargement, ≈ 45 min d'embeddings, capot ouvert et Mac branché) :
+```bash
+python -m qcs.text.filings
+python -m qcs.text.signals --stage parse
+python -m qcs.text.signals --stage lexical
+python -m qcs.text.signals --stage embed
+python -m qcs.text.run_text
+```
 Comparer aux portefeuilles French « Big » :
 ```bash
 python -m qcs.backtest.compare_french
@@ -993,7 +1059,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 
 ---
 
-## 21. Questions d'entretien que tu dois savoir traiter
+## 22. Questions d'entretien que tu dois savoir traiter
 
 1. **« Comment évitez-vous le look-ahead bias sur les fondamentaux ? »** On date chaque valeur par sa date de dépôt (`filed`) et non par sa fin de période, et on garde la première version publiée, pas la version révisée.
 2. **« Votre univers a-t-il un biais de survie ? »** Oui, en partie : composition historique du S&P 500, mais prix manquants pour certaines sociétés retirées. On le mesure par année dans `docs/biais.md` et on teste la sensibilité des résultats.
@@ -1024,6 +1090,9 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 27. **« Comment garantissez-vous la reproductibilité ? »** Graines, configs, données brutes en écriture unique… et des contrôles d'égalité exacte entre exécutions. L'un d'eux a révélé qu'un `set` Python, parcouru dans un ordre qui change à chaque lancement, rendait l'optimisation non reproductible à 10⁻⁵ près. Correction : trier.
 28. **« Avez-vous essayé le deep learning sur les rendements ? »** Oui : un MLP et une attention entre actions, en ensembles de 5 graines, walk-forward pré-inscrit. IC négatifs et non significatifs, perte de validation proche de celle d'une constante. Avec 8 variables et ~400 actions, le signal est trop faible ; sur la volatilité, persistante, le même type de modèle marche.
 29. **« Comment savez-vous qu'un écart de Sharpe est réel ? »** Bootstrap par blocs de 12 mois, apparié (mêmes mois pour les deux stratégies). Limites : une dizaine de blocs indépendants sur 155 mois, et pas de correction du nombre de comparaisons.
+30. **« Avez-vous utilisé des LLM ? Comment évitez-vous qu'ils connaissent le futur ? »** Un petit transformer de phrases sert seulement à mesurer si deux rapports annuels successifs se ressemblent, sans aucun jugement sur l'entreprise. Un témoin sans modèle (comptage de mots) l'accompagne, et la conclusion porte sur la période postérieure à la publication du modèle (août 2021), avec le hash des poids vérifié.
+31. **« Le texte des 10-K prédit-il les rendements ? »** Pas au-delà des 8 facteurs classiques sur le S&P 500 de 2013 à 2025 : coefficient Fama-MacBeth avec t = 0,9 (mots) et −0,5 (embeddings). Sur les 51 mois postérieurs au modèle, c'est inconclusif : la puissance ne permettait de détecter qu'un IC supérieur à ≈ 0,025.
+32. **« Qu'est-ce qu'une régression de Fama-MacBeth ? »** Une régression transversale par mois (rendements des actions sur leurs caractéristiques), puis la moyenne des coefficients dans le temps, avec un t robuste à l'autocorrélation. Elle mesure l'effet propre d'une variable, les autres étant données.
 
 ---
 
@@ -1069,6 +1138,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **EDGAR** — Base publique des dépôts de la SEC.
 **Date de formation** — Moment où l'on construit le portefeuille (dernière séance du mois) ; les features n'utilisent que l'information connue à cet instant.
 **Détachement (ex-date)** — Jour où l'action cote sans le droit au dividende : son cours baisse d'environ le montant versé.
+**Embedding** — Liste de nombres qui résume le sens d'un texte ; deux textes de sens proche ont des embeddings proches.
 **ETF** — Fonds coté en bourse qui réplique un indice (SPY réplique le S&P 500).
 **Étiquette de repli** — Étiquette XBRL utilisée quand l'étiquette préférée est absente.
 **Exercice (fiscal)** — Période comptable de 12 mois (ou 52/53 semaines) ; ne coïncide pas toujours avec l'année civile.
@@ -1078,6 +1148,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Embargo** — Période laissée vide entre entraînement et test pour éviter les fuites.
 **Environnement virtuel** — Installation Python isolée propre à un projet.
 **Facteur** — Caractéristique commune qui explique une partie des rendements (taille, value, momentum…).
+**Fama-MacBeth (régression)** — Une régression transversale par mois, puis moyenne des coefficients dans le temps : effet propre d'une variable, les autres étant données.
 **GARCH** — Modèle où la variance de demain dépend du choc et de la variance d'aujourd'hui (GJR : en plus, un terme activé après une baisse).
 **Fama-French** — Modèle de référence qui explique les rendements par quelques facteurs (marché, taille, value, profitabilité, investissement).
 **Feature** — Variable d'entrée d'un modèle.
@@ -1100,8 +1171,10 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Header HTTP** — Information jointe à une requête web.
 **IC (Information Coefficient)** — Corrélation de rang entre prédictions et rendements réalisés.
 **Intervalle de confiance** — Plage de valeurs compatibles avec les données ; s'il contient 0, l'effet n'est pas établi.
+**Item 1A / Item 7** — Sections du 10-K : facteurs de risque, et analyse des résultats par la direction (MD&A).
 **JSON** — Format texte de données structurées.
 **Intervalle semi-ouvert [a, b)** — Contient a, exclut b. Deux intervalles consécutifs ne se chevauchent jamais.
+**Lazy Prices** — Anomalie (Cohen, Malloy, Nguyen, 2020) : les entreprises qui modifient beaucoup leur rapport annuel ont ensuite de moins bons rendements.
 **Levier brut** — Somme des positions en valeur absolue rapportée au capital (2 pour un long-short ±1).
 **Levier (effet de)** — Une baisse du prix augmente la volatilité future plus qu'une hausse.
 **LSTM** — Réseau récurrent qui lit une séquence pas à pas en mettant à jour une mémoire interne.
@@ -1149,6 +1222,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Retraitement** — Modification après coup d'un chiffre déjà publié (correction d'erreur, changement de méthode, reclassement).
 **Seed** — Point de départ du générateur aléatoire.
 **Sharpe ratio** — Rendement moyen excédentaire divisé par la volatilité : le rendement par unité de risque.
+**Similarité cosinus** — Cosinus de l'angle entre deux vecteurs : 1 s'ils pointent dans la même direction.
 **Split** — Division d'une action en plusieurs (4:1 : une action à 500 $ devient quatre à 125 $). Neutre pour l'actionnaire.
 **Stock / flux** — Stock : mesuré à une date (bilan). Flux : mesuré sur une période (compte de résultat).
 **Shrinkage (Ledoit-Wolf)** — Technique qui « rapproche » une matrice de covariance estimée d'une cible simple pour la stabiliser.
@@ -1159,6 +1233,8 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Test unitaire** — Test d'une fonction sur de petites données construites à la main, dont on connaît la bonne réponse.
 **Test de troncature** — Recalculer une feature après avoir supprimé toutes les données postérieures à sa date : si elle change, elle regarde le futur.
 **Spearman (corrélation de)** — Corrélation calculée sur les rangs plutôt que sur les valeurs.
+**tf (term frequency)** — Nombre d'occurrences de chaque mot dans un document.
+**Token** — Morceau de mot, unité de base lue par un modèle de langage.
 **Transformer** — Réseau fondé sur l'attention, utilisé dans les modèles de langage et ici sur des séries temporelles.
 **Thread-safe** — Qui fonctionne correctement même avec plusieurs fils d'exécution en parallèle.
 **Ticker** — Symbole boursier (AAPL). Il peut changer ou être réutilisé.
