@@ -1,0 +1,23 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      # Fast tests only: no data, no network, no neural-network training (PyTorch not needed).
+      - name: Install
+        run: pip install -e ".[dev,econ,portfolio,report]" scikit-learn lightgbm
+      - name: Lint
+        run: ruff check . && ruff format --check src tests
+      - name: Tests
+        run: pytest

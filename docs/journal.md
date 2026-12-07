@@ -846,3 +846,23 @@ Corrélations de rang : T1-T2 0,22 ; avec les 8 signaux, |ρ| ≤ 0,08 (T1) et �
 **Lecture.** Le texte des 10-K, mesuré par similarité d'une année sur l'autre, n'apporte pas d'information au-delà des 8 facteurs sur le S&P 500 2013-2025. Deux chiffres attirent l'œil et ne doivent **pas** être mis en avant : l'IC de T1 sur les 51 derniers mois (t = 2,3, mais t = 0,6 avec contrôles, et la période propre ne concerne que T2) et l'alpha de T2 optimisé (t = 2,7, mesure secondaire, DSR 0,11). Explications plausibles : anomalie publiée (document de travail dès 2018), grandes capitalisations très suivies, extraction de l'Item 7 imparfaite.
 
 **Prochaine étape** : phase 6 (rapport, README, nettoyage).
+
+## 2026-12-07 — Phase 6 : rédaction, reproductibilité, nettoyage
+
+**Principe** : aucune nouvelle expérience. Le registre reste à 89 essais ; le rapport ne met en forme que des résultats existants.
+
+**Fait**
+- `qcs.report.build` : 5 figures et 5 tableaux, plus 60 macros LaTeX, générés depuis `results/`. Aucun nombre du rapport n'est recopié à la main.
+- `report/report.tex` → `report/report.pdf` (9 pages, en anglais, compilé avec `tectonic`) : questions, données point-in-time, méthode, résultats rendements / volatilité / portefeuille, limites, conclusion, liste des 89 essais en annexe.
+- **Sharpe dégonflé recalculé avec les 89 essais** (le registre garde la valeur calculée au moment de chaque phase). Rentabilité 2A : 0,74 (16 essais) → **0,43** ; meilleur essai : 0,48 (`2C-op_profitability-k0.5-v1`) ; aucun > 0,5 ; référence « rentabilité seule » (jamais inscrite) : 0,51. Calcul descriptif à partir des statistiques stockées, sans nouveau backtest.
+- `qcs.reproduce` : toutes les phases en une commande, écrites dans `results_repro/` avec leur propre registre (variable `QCS_RESULTS_DIR`), puis comparées fichier par fichier à `results/`. **Phases 2A et 2B relancées : 10 fichiers sur 10 identiques au bit près**, registre officiel inchangé.
+- Nettoyage : version 1.0.0, licence MIT, extras `report` et `all`, intégration continue GitHub (lint + 146 tests rapides, sans PyTorch), `docs/biais.md` mis à jour (§10 : comparaison French, mentions « prévue » périmées corrigées), README final avec figures.
+
+**Décisions**
+- Rapport en anglais (public visé : fonds et labos IA bancaires) ; guide et journal restent en français.
+- Le DSR final remplace celui du registre dans le rapport et le README ; les détails par phase du README gardent les valeurs d'époque, avec une note.
+- Le dossier `notebooks/` (vide) est gardé : il est prévu par les conventions du projet pour l'exploration.
+
+**Limites restantes (écrites dans le rapport)** : biais de survie non quantifiable sans CRSP ; définition de la rentabilité différente de celle de French (corrélation 0,37) ; extraction imparfaite de l'Item 7 ; coûts sans impact de marché.
+
+**Prochaine étape** : relecture du rapport par Valentin ; puis, avec son accord, passage du dépôt en public (critère de fin du cadrage).

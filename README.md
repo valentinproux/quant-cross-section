@@ -1,33 +1,73 @@
-# Cross-sectional returns, volatility & portfolio construction — free data only
+# What survives? Cross-sectional returns, volatility & portfolio construction — free data only
 
-Research pipeline on US equities (S&P 500 historical constituents, 2010 → 2025), built
-exclusively on free data (SEC EDGAR XBRL, Yahoo Finance, Kenneth French Data Library,
-Open Source Asset Pricing), with strict point-in-time construction.
+A point-in-time research pipeline on S&P 500 constituents (2010 → 2025), built exclusively on
+free data (SEC EDGAR, Yahoo Finance, Kenneth French Data Library). Every experiment was
+pre-registered in the research log before its results were computed, and all 89 strategy
+trials are kept in an append-only registry.
 
-- Research questions and methodology: [`CADRAGE.md`](CADRAGE.md)
-- Data biases, measured and documented: [`docs/biais.md`](docs/biais.md)
-- Plain-language guide to the project and every concept (FR): [`docs/guide.md`](docs/guide.md)
-- Research log: [`docs/journal.md`](docs/journal.md)
+**Report (9 pages):** [`report/report.pdf`](report/report.pdf)
 
-## Status
+## Key findings
 
-**Phase 1 (data) — complete.** Daily and monthly panels, validated by look-ahead tests.
+1. **Monthly returns: almost nothing survives.** Among eight classic signals, only operating
+   profitability is positive net of costs (Sharpe 0.64 net of 20 bp, rank-IC t = 2.9), and its
+   deflated Sharpe ratio falls to **0.43** once all 89 trials are counted. Ridge, LightGBM, an
+   MLP, a cross-sectional attention network and 10-K text similarity add nothing.
+2. **Volatility: machine learning works, but much of the gain is information.** A global LSTM
+   beats a pooled HAR by 5 / 13 / 15 % in QLIKE at 1 / 5 / 22 days (Diebold-Mariano t from −8.7
+   to −14). Giving the linear HAR the same intraday-range inputs recovers most of the gain at
+   short horizons; the network keeps a genuine +9 % edge at 22 days.
+3. **A better volatility forecast is not a better risk model.** Plugging LSTM forecasts into a
+   factor risk model *worsens* the calibration of optimized portfolios: common risk dominates,
+   and the optimizer exploits forecast noise.
 
-| | |
-|---|---|
-| Universe | Historical S&P 500 membership (1996 → 2026), 877 membership intervals over 2009-2025 |
-| Identifiers | Ticker → SEC CIK over time, with ticker-reuse detection and 19 sourced CIK successions (e.g. Google → Alphabet) |
-| Prices | 2.68 M daily rows (Yahoo), total returns, split-unadjusted historical prices, two-stage identity check (dates, liquidity) |
-| Fundamentals | 1.2 M SEC XBRL facts, **every reported version kept**, available from the trading day after filing |
-| Factors | Fama-French 5 factors + momentum (CRSP vintage 202609), rounding-corrected daily risk-free rate |
-| Monthly panel | 77,175 rows (Dec 2009 → Nov 2025), 8 features, next-month targets |
-| Daily panel | 1.70 M rows |
+![All registered trials: net Sharpe and deflated Sharpe](docs/figures/fig_trials.png)
 
-**Look-ahead tests** (see [`docs/biais.md`](docs/biais.md) §8):
-- truncation test: features recomputed after deleting all data posterior to the formation
-  date are identical on 24 random dates (0 differences on 10,444 rows);
-- no accounting figure available after the formation date (0 violations on 77,175 rows);
-- value-weighted return of the panel vs the Fama-French market: correlation 0.991.
+*Left: net Sharpe of every registered trial. Right: deflated Sharpe ratio with the final
+number of trials; none comes close to the 0.95 threshold.*
+
+![QLIKE gain over HAR by horizon](docs/figures/fig_volatility.png)
+
+## How it is built
+
+- **Point-in-time everywhere.** Accounting data are dated by their SEC filing date (available
+  the next trading day), every reported version is kept, and a truncation test recomputes all
+  features after deleting the future: 0 differences on 10,444 rows.
+- **Survivorship measured, not ignored.** Historical index membership, ticker → CIK mapping
+  with ticker-reuse detection and 19 sourced CIK successions; free sources still lack prices
+  for 37 % of index members at end-2009 (3 % at end-2025). See [`docs/biais.md`](docs/biais.md).
+- **Pre-registration and a trial registry.** Each phase starts with a commit containing only
+  the protocol, the trials to be counted and numbered expectations. Results are confronted with
+  them, misses included. Post-hoc analyses are labelled as such.
+- **Honest statistics.** Walk-forward with embargo and purged validation, transaction costs and
+  delayed execution, Newey-West t-statistics, deflated Sharpe ratios, paired block-bootstrap
+  intervals, Diebold-Mariano tests, Fama-MacBeth regressions for marginal contributions.
+- **LLM features without look-ahead.** The language model only measures how similar two
+  annual reports of the same firm are (never a judgment), a model-free control runs alongside,
+  and conclusions are restricted to the months after the model's publication.
+- **Reproducible.** Seeds, YAML configs, write-once raw cache, and `python -m qcs.reproduce`
+  reruns any phase into a separate folder and compares every output file with `results/`
+  (phases 2A and 2B: bit-for-bit identical). 146 fast tests run in CI.
+
+## Results by phase
+
+| Phase | Question | Main result |
+|---|---|---|
+| 1 | Point-in-time data | 77,175 stock-months, 0 look-ahead violations, market correlation 0.991 |
+| 2A | Single signals | Only profitability survives costs; deflated Sharpe 0.43 (89 trials) |
+| 2B | Ridge, LightGBM | Rank IC ≤ 0.008, turnover ≈ 2/month, negative net Sharpe |
+| 2C | Optimized portfolios | Turnover ÷5-10, net Sharpe +0.20 on average, mostly to ≈ 0 |
+| 3A | Volatility benchmarks | HAR robust; GARCH better at the median but fails on a few stocks |
+| 3B | ML / DL volatility | LSTM −5 / −13 / −15 % QLIKE vs HAR, part of it from richer inputs |
+| 3C | Vol. forecasts in the risk model | Calibration worse (mean \|bias − 1\| 0.18 → 0.24) |
+| 4 | Deep learning on returns | MLP and attention: IC ≈ 0, net Sharpe −0.33 and −0.96 |
+| 5 | 10-K text (LLM embeddings) | No marginal information: Fama-MacBeth t = 0.9 and −0.5 |
+
+<details>
+<summary>Phase-by-phase details</summary>
+
+*Deflated Sharpe ratios below are those computed when each phase ran, with the number of trials
+registered at that time; the report recomputes them with all 89 trials.*
 
 **Phase 2A (single signals, 2011-2025, S&P 500)** — pre-registered expectations, append-only
 trial registry, deflated Sharpe. Only operating profitability survives costs (rank IC t = 2.9,
@@ -90,29 +130,31 @@ months after the model's release, to rule out a language model "knowing the futu
 adds information beyond the 8 classic signals: Fama-MacBeth t = 0.9 (T1) and −0.5 (T2); the
 post-release window is underpowered, hence inconclusive. Best deflated Sharpe 0.16 (89 trials).
 
-**Main data limitation**: survivorship. Free sources have no prices for delisted firms:
-37% of index members lack usable prices at end-2009, 3% at end-2025. Measured by year and
-to be quantified against full-universe academic portfolios in phase 2.
+</details>
 
 ## Setup
 
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[all]"
 cp .env.example .env   # then set SEC_USER_AGENT (name + email, required by the SEC)
 ```
 
 ## Reproduce
 
 ```bash
-python -m qcs.pipeline       # full phase-1 pipeline (~1h30 first run, cached afterwards)
-pytest                       # unit tests
-pytest -m data               # checks on the built panels
+python -m qcs.pipeline            # phase-1 data (~1h30 first run, cached afterwards)
+python -m qcs.reproduce --list    # every phase, with indicative durations
+python -m qcs.reproduce --only 2a 2b   # rerun into results_repro/ and compare with results/
+python -m qcs.report.build        # figures and tables of the report, from results/
+cd report && tectonic report.tex  # compile the PDF
+pytest                            # fast tests; -m data / -m slow / -m network for the rest
 ```
 
-Raw API responses are cached in dated snapshots under `data/raw` (write-once). Data files
-are not versioned (size, and Yahoo's terms forbid redistribution).
+Raw API responses are cached in dated snapshots under `data/raw` (write-once). Data files are
+not versioned (size, and Yahoo's terms forbid redistribution); `results/` holds only derived
+statistics and strategy returns.
 
 ## Layout
 
@@ -121,13 +163,19 @@ configs/            YAML config, sourced manual corrections, XBRL concept map
 src/qcs/
   data/             download clients, point-in-time construction, panel checks
   features/         market and accounting features, panel assembly
-  models/           (phase 2+) ridge, LightGBM, neural nets
-  text/             (phase 5) 10-K download, parsing, text similarity signals
-  volatility/       (phase 3) HAR, GARCH, ML / DL volatility forecasts
-  portfolio/        (phase 2) decile and optimized portfolio construction
-  backtest/         (phase 2) backtest engine with transaction costs
-  pipeline.py       one-command phase-1 pipeline
+  backtest/         backtest engine, metrics, trial registry, bootstrap, Fama-MacBeth
+  models/           ridge, LightGBM, MLP and attention (walk-forward)
+  portfolio/        factor risk model and optimizer
+  volatility/       HAR, GARCH, LightGBM, LSTM, transformer forecasts
+  text/             10-K download, parsing, text similarity signals
+  report/           figures and tables of the report
+  pipeline.py       phase-1 pipeline;  reproduce.py  all phases + comparison
+results/            registered trials (registry.jsonl) and per-phase outputs
+report/             report.tex, generated tables, figures, report.pdf
+docs/               plain-language guide (FR), bias inventory, research log
 tests/
-data/{raw,interim,processed}   not versioned; raw is write-once
-docs/               guide, bias inventory, research log
 ```
+
+## License
+
+Code under the MIT license. Data are not redistributed: each source keeps its own terms.

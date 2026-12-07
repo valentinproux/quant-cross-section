@@ -4,9 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qcs"
-version = "0.1.0"
+version = "1.0.0"
 description = "Cross-sectional returns, volatility forecasting and portfolio construction with free data."
 readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "Valentin Proux" }]
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.26",
@@ -24,10 +26,11 @@ dev = [
     "responses>=0.25",
     "ruff>=0.6",
 ]
-# Installées plus tard, au fil des phases.
 ml = ["scikit-learn>=1.5", "lightgbm>=4.3", "torch>=2.3", "transformers>=4.44"]
 econ = ["arch>=7.0", "statsmodels>=0.14"]
 portfolio = ["cvxpy>=1.5"]
+report = ["matplotlib>=3.8"]
+all = ["qcs[dev,ml,econ,portfolio,report]"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

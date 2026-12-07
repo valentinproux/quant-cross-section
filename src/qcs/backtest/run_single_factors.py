@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -32,7 +34,9 @@ from qcs.reproducibility import set_global_seed
 
 log = logging.getLogger(__name__)
 
-RESULTS = PROJECT_ROOT / "results"
+# QCS_RESULTS_DIR : dossier de résultats alternatif (vérification de reproductibilité,
+# voir qcs.reproduce), avec son propre registre ; par défaut results/.
+RESULTS = Path(os.environ.get("QCS_RESULTS_DIR", PROJECT_ROOT / "results"))
 COSTS_BPS = [0, 10, 20, 30]
 WEIGHTINGS = ["equal", "value"]
 RECORDED = [

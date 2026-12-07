@@ -6,7 +6,7 @@ Chaque biais est **mesuré**, pas seulement mentionné. Ce document se lit en de
 
 | # | Biais | Ampleur mesurée | Effet probable sur les résultats | Traitement |
 |---|---|---|---|---|
-| 1 | **Survie** : pas de prix gratuits pour les sociétés radiées | 37 % des membres de l'indice sans prix utilisable fin 2009, 3 % fin 2025 (§3, §4) | **Optimiste** sur les rendements moyens (les faillites manquent) ; ambigu pour une stratégie long-short (les rachats, souvent à prime, manquent aussi) | Mesuré par année ; comparaison prévue en phase 2 avec les portefeuilles French / Open Source Asset Pricing sur l'univers complet |
+| 1 | **Survie** : pas de prix gratuits pour les sociétés radiées | 37 % des membres de l'indice sans prix utilisable fin 2009, 3 % fin 2025 (§3, §4) | **Optimiste** sur les rendements moyens (les faillites manquent) ; ambigu pour une stratégie long-short (les rachats, souvent à prime, manquent aussi) | Mesuré par année ; comparé en phase 2A aux jambes « Big » des facteurs French (univers complet) : écarts non significatifs, sauf la value, dans le sens **opposé** au biais attendu (§10) |
 | 2 | **Rendements de radiation absents** | Cible présente à 100 % : aucune radiation observable dans le panel (§7) | **Optimiste** | Documenté ; même comparaison qu'en 1 |
 | 3 | **Effacement par Yahoo dès la radiation** | 11 sociétés radiées en 2025-2026 déjà réduites à quelques séances (§4) | L'échantillon dépend de la date de téléchargement | Réponses brutes conservées en snapshots datés |
 | 4 | **Tickers réutilisés ou repris** | 30 intervalles rejetés côté SEC ; 38 séries de prix d'une autre société, 5 reprises en cours d'intervalle, 7 séries de gré à gré (§1, §4) | Sans traitement : prix et comptes d'une autre société (erreurs graves) | Contrôles SEC (début et fin d'intervalle), dates et liquidité des séries ; correction manuelle `DD` |
@@ -196,7 +196,7 @@ Fichiers : 5 facteurs (2x3) et momentum, quotidiens et mensuels, **version CRSP 
 - **Rentabilité ≈ 80 %** : il faut le coût des ventes ou le résultat opérationnel. Les banques et assurances n'en ont pas.
 - **Taille et B/M ≈ 90-97 %** : le nombre d'actions manque surtout pour les sociétés à plusieurs classes d'actions, car companyfacts exclut les données par classe. Une capitalisation < 200 M$ est rejetée comme invraisemblable (cas Berkshire : actions A × cours B).
 
-**La cible n'est jamais manquante (100 %), et c'est un symptôme du biais de survie.** Les sociétés radiées n'ont aucun prix sur Yahoo : elles ne sont jamais dans le panel, donc on n'observe jamais une radiation en cours de mois. Dans une base complète (CRSP), une partie des titres a un **rendement de radiation**, souvent très négatif pour une faillite et positif pour un rachat. Nos portefeuilles ne le subissent jamais. L'effet sera estimé en comparant nos portefeuilles aux portefeuilles académiques construits sur l'univers complet.
+**La cible n'est jamais manquante (100 %), et c'est un symptôme du biais de survie.** Les sociétés radiées n'ont aucun prix sur Yahoo : elles ne sont jamais dans le panel, donc on n'observe jamais une radiation en cours de mois. Dans une base complète (CRSP), une partie des titres a un **rendement de radiation**, souvent très négatif pour une faillite et positif pour un rachat. Nos portefeuilles ne le subissent jamais. L'effet a été comparé en phase 2A aux portefeuilles académiques construits sur l'univers complet (§10).
 
 **Test de non-fuite par troncature** : voir §8.
 
@@ -242,3 +242,20 @@ Script : `python -m qcs.data.check_panels` → `data/processed/panel_checks.json
 - **Extraction des sections** : l'Item 7 fait 1 543 mots au médian. Un renvoi interne (« voir Item 8 ») coupe souvent la section trop tôt. La règle pré-inscrite n'a pas été modifiée après coup ; la meilleure détection de l'Item 7 depuis 2020 rend T2 un peu moins comparable dans le temps.
 - **Documents incorporés par renvoi** : certaines entreprises placent leur MD&A dans une annexe (exhibit 13) ; seul le document principal est analysé.
 - **Connaissance du futur par le modèle** (`all-MiniLM-L6-v2`, publié le 2021-08-30) : les mois antérieurs à 2021-09 sont étiquetés « contaminés ». T2 n'y fait pas mieux que sur la période propre (IC −0,007 contre 0,008), ce qui n'indique pas de fuite.
+
+## 10. Biais de survie face aux facteurs French (phase 2A, bilan de la phase 6)
+
+Comparaison de nos long-short 30/30 pondérés par la capitalisation avec les jambes « Big » des facteurs French correspondants (univers CRSP complet, rendements de radiation compris), 179 mois (`results/phase2a/french_comparison.csv`).
+
+| Facteur | Nous (/an) | French Big (/an) | Écart (t) | Corrélation |
+|---|---|---|---|---|
+| Value (B/M) | −4,9 % | −1,6 % | −3,3 % (−2,2) | 0,93 |
+| Rentabilité | +6,2 % | +4,0 % | +2,2 % (+0,9) | 0,37 |
+| Investissement | −0,7 % | −1,5 % | +0,8 % (+0,4) | 0,71 |
+| Momentum | +0,3 % | −0,4 % | +0,7 % (+0,4) | 0,92 |
+
+**Lecture.**
+- Le biais de survie devrait rendre nos facteurs **meilleurs** que ceux de French. Ce n'est pas détectable : les écarts sont petits et non significatifs, sauf pour la value, où nous faisons *moins bien*.
+- Les différences de construction (rééquilibrage mensuel contre annuel, dernière information comptable contre comptes de l'année précédente, univers S&P 500 contre toutes les grandes capitalisations) sont plus grandes que l'effet cherché : cette comparaison ne peut pas l'isoler.
+- La faible corrélation de la rentabilité (0,37) signale une **différence de définition** avec French, non résolue. C'est une limite écrite dans le rapport (§7) : le seul signal qui survit aux coûts est aussi celui dont la construction diffère le plus de la référence académique.
+- Conclusion : le biais de survie est **mesuré** (couverture par année, §3-4) mais son effet sur les rendements des stratégies n'est **pas quantifiable** avec les seules sources gratuites. Il faudrait CRSP (payant) pour le mesurer directement.

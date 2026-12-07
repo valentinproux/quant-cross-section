@@ -1,0 +1,424 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xurl}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+\graphicspath{{figures/}}
+\input{generated/numbers}
+
+\title{\textbf{What survives?}\\[0.2em]
+\large Cross-sectional return prediction, volatility forecasting and portfolio construction\\
+on the S\&P~500 with free data only}
+\author{Valentin Proux}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+I build a point-in-time research pipeline on S\&P~500 constituents (2010--2025) using only
+free data: SEC EDGAR filings, Yahoo Finance prices and the Kenneth French library. Every
+experiment was pre-registered in the repository's research log before its results were computed, and all
+\NTrials{} strategy trials are kept in an append-only registry. Three findings stand out.
+(i) For monthly cross-sectional returns, almost nothing survives: among eight classic signals
+only operating profitability is positive net of costs (Sharpe \ProfSRnet{}, rank-IC
+$t=\ProfICt$), but its deflated Sharpe ratio falls to \ProfDSRfinal{} once all \NTrials{}
+trials are counted. Ridge, LightGBM, an MLP and a cross-sectional attention network add
+nothing; neither does year-over-year similarity of 10-K text, measured with or without a
+language model. (ii) For volatility, machine learning works: a global LSTM beats a pooled HAR
+model by \LstmOne{}\%, \LstmFive{}\% and \LstmTwentyTwo{}\% in QLIKE at 1, 5 and 22 days, but a
+post-hoc decomposition attributes much of the short-horizon gain to richer inputs (intraday
+range) rather than to the network. (iii) Better single-stock volatility forecasts do not make
+a better portfolio risk model: plugging them into a factor model worsens the calibration of
+optimized portfolios. The main limitation is survivorship: free sources have no prices for
+37\% of index members at the end of 2009.
+\end{abstract}
+
+\section{Questions}
+The project asks how much of the apparent predictability of US equity returns survives three
+frictions that academic backtests often understate, when only free data are available:
+\begin{enumerate}\itemsep0em
+\item \textbf{transaction costs} (and the turnover that models generate);
+\item \textbf{multiple testing} (the more variants one tries, the better the best one looks \cite{harvey2016});
+\item \textbf{survivorship} in free price sources, which drop delisted firms.
+\end{enumerate}
+Three secondary questions follow: whether machine learning improves on econometric
+benchmarks for \emph{volatility}, where predictability is known to be strong; whether
+optimized portfolio construction beats simple decile sorts; and whether text from annual
+reports adds information beyond classic factors, with a design that prevents a language model
+from ``knowing the future''.
+
+The emphasis is on process rather than on finding a winning strategy. Each phase started
+with a short pre-registration committed to the repository alone, before any code touched
+returns: the protocol, the trials to be counted, and numbered expectations. Results were then
+confronted with these expectations without modifying them; any later change is a dated
+amendment or a new registered trial.
+
+\section{Data and point-in-time construction}
+
+\paragraph{Universe.} Historical S\&P~500 membership comes from an open-source list
+(877 membership intervals over 2009--2025). Each ticker is mapped to an SEC Central Index Key
+(CIK) and validated by the presence of periodic filings at \emph{both} ends of the membership
+interval, which catches reused tickers (e.g.\ \texttt{S}: Sprint, then SentinelOne). Nineteen
+sourced CIK successions (Google $\to$ Alphabet, Medtronic, Disney\ldots) stitch together
+holding-company reorganizations.
+
+\paragraph{Prices.} Daily Yahoo prices (2.68 million rows) are checked for identity: a series
+must cover the start of the membership interval and pass a dollar-volume test, which rejects
+tickers now attached to illiquid over-the-counter securities. Total returns are rebuilt from
+split-unadjusted closes and dividends. One manual override is documented (Yahoo's
+\texttt{DD} history before 2017 is Dow Chemical's).
+
+\paragraph{Fundamentals.} SEC XBRL \texttt{companyfacts} (1.2 million facts) are dated by their
+\emph{filing} date, never by the end of the fiscal period, and become available on the trading
+day after filing. Every reported version is kept, so restatements published later cannot leak
+into earlier dates. Factor returns come from the Kenneth French library (vintage frozen), with
+the daily risk-free rate recomputed because the published one is rounded (up to 22\% error on
+a monthly basis).
+
+\paragraph{Panels.} The monthly panel has 77,175 stock-months (December 2009 to November
+2025, $\approx$400 stocks per month) with eight characteristics: size, book-to-market,
+operating profitability, asset growth, accruals, 12-1 momentum, one-month reversal and
+three-month volatility. Targets are next-month total returns and their cross-sectional rank.
+
+\paragraph{Look-ahead checks.} (a) A truncation test recomputes all features after deleting
+every observation posterior to the formation date, on 24 random dates: 0 differences on
+10,444 rows. (b) No accounting value is used before its availability date (0 violations on
+77,175 rows). (c) The value-weighted return of the panel tracks the CRSP market of the French
+library with correlation 0.991. Check (c) is the one that caught a share-count unit error
+($\times 10^6$) in one company's filings.
+
+\paragraph{Survivorship.} Yahoo returns nothing for delisted firms. At the end of 2009,
+only 63\% of index members have a usable price series; the share rises to 97\% in 2025
+(Figure~\ref{fig:surv}). Delisting returns are therefore never observed: the target is never
+missing, which is itself the symptom. I measured the bias rather than ignoring it (Section~\ref{sec:limits}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.46\textwidth]{fig_survivorship}
+\caption{Survivorship in free data: share of S\&P~500 members with a usable Yahoo price
+series at each year-end snapshot.}
+\label{fig:surv}
+\end{figure}
+
+\section{Methodology}
+
+\paragraph{Portfolios and costs.} Signals are cross-sectional ranks with the sign reported in
+the literature. Decile portfolios are long the top decile and short the bottom one, equal- or
+value-weighted (EW, VW), rebalanced monthly. Turnover is the sum of absolute weight changes
+after drift (maximum 4 for a long-short); costs of 0, 10, 20 and 30 basis points are charged
+per unit of turnover, and execution delayed by one session is reported as a robustness check.
+The headline cost is 20 bp, a reasonable figure for large caps without market impact.
+
+\paragraph{Statistics.} Rank information coefficients (IC) are averaged over months with
+Newey--West $t$-statistics \cite{newey1987} (6 lags). Alphas are estimated against
+Fama--French five factors \cite{fama2015} plus momentum. The deflated Sharpe ratio (DSR) of \cite{bailey2014} gives the probability
+that the true Sharpe exceeds the maximum expected from $N$ skill-less trials; it accounts for
+the number of trials, their dispersion, and non-normal returns. Confidence intervals for
+Sharpe ratios and their differences use a paired moving-block bootstrap (12-month blocks,
+2,000 draws). The DSR stored in the registry was computed with the trial count \emph{at the
+time} of each phase; this report recomputes every DSR with the final count of \NTrials{} trials.
+
+\paragraph{Walk-forward.} Models are refitted once a year on an expanding window, with a
+one-month embargo \cite{lopezdeprado2018}: the model tested in year $Y$ sees formation dates up to October $Y-1$,
+because the November target is only known at the end of December. Hyperparameters are
+chosen on the last 24 months of each training window, separated by a purge, then the model
+is refitted on the whole window. Evaluation covers formations from January 2013 to
+November 2025 (155 months).
+
+\paragraph{Trial registry.} Every strategy variant that is evaluated on returns is
+registered before its computation: 8 signals $\times$ 2 weightings (2A), 3 models $\times$ 2
+(2B), 11 signals $\times$ 3 cost-penalty values (2C), 11 $\times$ 2 risk models (3C),
+2 networks $\times$ 3 constructions (4) and 2 text signals $\times$ 3 (5). Volatility
+benchmarks are forecasts, not strategies, and are evaluated with forecast losses instead.
+
+\section{Results: cross-sectional returns}
+
+\subsection{Single signals (2A, 2011--2025)}
+Table~\ref{tab:single} reports the eight signals. Value, size, momentum and low volatility
+are flat or negative over the period, as pre-registered; reversal has a positive IC but a
+turnover of 3.6 per month, which costs wipe out. Only operating profitability is positive
+and significant on IC ($t=\ProfICt$) and alpha (\ProfAlpha{} per year, $t=\ProfAlphat$), with
+a net Sharpe of \ProfSRnet{}. Its DSR was \ProfDSR{} with the 16 trials of phase 2A and is
+\ProfDSRfinal{} with all \NTrials{}: promising, not proven.
+
+\begin{table}[h]
+\centering\small
+\input{generated/tab_single}
+\caption{Single signals, top-minus-bottom decile, 179 formations (2011-01 to 2025-11). IC and
+$t$: rank IC with Newey--West $t$. SR: annualized Sharpe of the VW portfolio, gross and net of
+20 bp; SR net EW: equal-weighted. $t_\alpha$: FF5+momentum alpha $t$ (VW). Turnover per
+month (VW). DSR: deflated Sharpe with \NTrials{} trials.}
+\label{tab:single}
+\end{table}
+
+\subsection{Models (2B), deep learning (4) and text (5), 2013--2025}
+Table~\ref{tab:models} compares every learned or derived signal on the same 155 months.
+
+\textbf{Linear and tree models.} A composite of the eight ranks, a ridge regression and a
+LightGBM regressor, all fed the same 16 inputs (eight ranks and eight missing-value flags),
+reach rank ICs of at most \LgbIC{} ($t=\LgbICt$). Their decile portfolios turn over about
+\ModelTurnover{} times per month, so costs dominate. Combining signals dilutes the only useful
+one: profitability alone, on the same window, keeps a net VW Sharpe around 0.7. With about 400
+stocks per month and ICs near 0.01, hyperparameter selection mostly fits noise.
+
+\textbf{Deep learning.} An MLP and a cross-sectional attention network (each month is a set of
+stocks; self-attention lets the model compare a stock to the others, with no positional
+encoding so the order of stocks is irrelevant) are trained as five-seed ensembles with the same
+walk-forward. Neither predicts: rank IC \MlpIC{} ($t=\MlpICt$) and \AttIC{} ($t=\AttICt$). Net
+VW Sharpe ratios are \MlpSR{} [\MlpSRlo, \MlpSRhi] and \AttSR{} [\AttSRlo, \AttSRhi] (95\% block
+bootstrap). Validation losses are close to that of a constant prediction: there is little
+to learn from these eight inputs, and a flexible model learns the noise.
+
+\textbf{10-K text.} The ``Lazy Prices'' effect \cite{cohen2020} says that firms whose annual
+report changes a lot from one year to the next underperform. I downloaded 7,231 10-K filings
+from EDGAR (no failures) and built two similarity signals between consecutive reports of the
+same firm: T1, the cosine similarity of word counts over the whole document, which involves no
+trained model; and T2, the cosine similarity of sentence embeddings
+(\texttt{all-MiniLM-L6-v2}, \cite{reimers2019}) averaged over 200-word chunks of Items~1A (risk
+factors) and 7 (management's discussion). A pre-trained language model can leak information
+about firms' futures. Three safeguards were fixed in advance: the model is never asked for a
+judgment, only for the similarity of two texts by the same firm; T1 serves as a model-free
+control; and the conclusion for T2 is restricted to the 51 months after the model's
+publication (formations from September 2021), with the hash of the original weights recorded.
+
+The primary measure is the marginal contribution in Fama--MacBeth regressions
+\cite{fama1973}: each month, the rank of next-month returns is regressed on the text signal,
+the eight characteristics and their missing-value flags; the text coefficient is averaged over
+time. Neither signal adds information (Table~\ref{tab:text}): $t=\TextFMtOne$ for T1 and
+$\TextFMtTwo$ for T2 over 155 months. On the 51 clean months, T2 has $t=\TextFMcleanTwo$, an
+\emph{inconclusive} result: the power calculation made before the results showed that only an
+IC above $\approx 0.025$ could be detected on such a short window. Both signals are nearly
+orthogonal to the classic characteristics (maximum absolute rank correlation \TextMaxCorr{}),
+and less correlated with each other (\TextCorr{}) than expected. Two numbers stand out and are
+deliberately \emph{not} promoted: T1 has $t=2.34$ on its own over the last 51 months, but
+$t=\TextFMcleanOne$ once the characteristics are controlled for; and the optimized T2 portfolio
+has an alpha $t$ of 2.7, among dozens of secondary statistics, with a DSR of \TextDSRTwo.
+
+\begin{table}[t]
+\centering\small
+\input{generated/tab_models}
+\caption{Learned and text signals, 155 formations (2013-01 to 2025-11). SR net: annualized
+Sharpe net of 20 bp for EW and VW deciles and for the optimized portfolio of 2C ($\kappa=1$).
+Turnover: VW deciles. Best DSR: highest deflated Sharpe over the constructions of the model,
+with \NTrials{} trials.}
+\label{tab:models}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\input{generated/tab_text}
+\caption{Text signals. IC: rank IC with Newey--West $t$. FM: Fama--MacBeth coefficient of the
+text rank controlling for the eight characteristics and their missing flags. The model behind
+T2 was published on 2021-08-30; earlier months are ``contaminated''. T2 does \emph{better} after
+publication, the opposite of what leakage would produce; neither period is significant.}
+\label{tab:text}
+\end{table}
+
+\subsection{Decile sorts versus optimized portfolios (2C)}
+The same pre-registered optimizer was applied to all eleven earlier signals rather than to the
+best one, to avoid selecting the winner after the fact. Each month it maximizes Grinold
+expected returns \cite{grinold2000} ($\alpha_i = \text{IC}\cdot\sigma_i\cdot z_i$, IC fixed at
+0.02) minus a turnover penalty $\kappa \times 20$\,bp, subject to a dollar-neutral,
+beta-neutral book, 2\% position caps, gross leverage of 2 and an ex-ante volatility of at most
+10\%, using a Fama--French six-factor risk model estimated on the past 252 sessions.
+
+Optimization cuts turnover by a factor of 5 to 10 for fast signals (reversal: \DecTurnRev{}
+$\to$ \OptTurnRev{} per month) and raises the net Sharpe by \OptGain{} on average
+(\OptImproved{} signals improved), but mostly from negative to about zero: it stops destroying
+value rather than creating it. On profitability it slightly hurts (\DecProfSR{} $\to$
+\OptProfSR). The factor risk model underestimates the realized risk of optimized portfolios
+(bias statistic, realized over predicted volatility, up to \BiasMax{}): the optimizer loads
+on exactly the directions where the model is too optimistic.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_cumulative}
+\caption{Cumulative value of 1 invested in value-weighted top-minus-bottom decile portfolios,
+net of 20 bp, formations 2013-01 to 2025-11 (log scale). Operating profitability was singled
+out in phase 2A on an overlapping window, so its lead is likely overstated.}
+\label{fig:cum}
+\end{figure}
+
+\subsection{Multiple testing}
+Figure~\ref{fig:trials} shows all \NTrials{} registered trials. \ShareNegNet{} have a negative
+Sharpe net of 20 bp, and the best deflated Sharpe ratio is \BestDSRall{} (trial
+\texttt{\BestDSRid}), far from the 0.95 threshold; no trial exceeds 0.5. Even the reference
+``profitability alone'', never registered because it was selected after phase 2A, reaches only
+\ProfOnlyDSRfinal{} once deflated by the full trial count. This is the answer to the first two
+questions: on this universe, costs remove what models add, and multiple testing removes what
+costs leave.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_trials}
+\caption{All registered trials, by phase. Left: annualized Sharpe net of 20 bp. Right:
+deflated Sharpe ratio recomputed with the final number of trials; the dashed line is the 0.95
+significance threshold.}
+\label{fig:trials}
+\end{figure}
+
+\section{Results: volatility forecasting}
+
+\paragraph{Setup.} The target is realized variance at 1, 5 and 22 trading days (mean squared
+daily returns) for 548 stocks, with forecast origins from 2013 to 2025 and annual refitting
+with an embargo of $h$ sessions. Log-volatility is mean-reverting but has long memory (median
+fractional exponent $d\approx\LongMemD$). Benchmarks are a random walk, GARCH(1,1) and GJR-GARCH
+\cite{glosten1993} per stock, and HAR-log \cite{corsi2009}, per stock or pooled across stocks.
+Forecasts in logs are mapped back to variances with Duan's smearing correction
+\cite{duan1983}. Losses are QLIKE, robust to noise in the volatility proxy \cite{patton2011},
+compared with Diebold--Mariano tests \cite{diebold1995} on daily cross-sectional averages.
+
+\paragraph{Benchmarks (3A).} HAR wins on average at 5 and 22 days, but GJR-GARCH is slightly
+better for the median stock-year: GARCH models occasionally fail badly (stale prices, small
+caps) while HAR never does. Two amendments were made after the results and are documented as
+such: the pre-registered bias correction was wrong for log-$\chi^2$ errors at one day (replaced
+by Duan's smearing), and medians were added to the means.
+
+\paragraph{Learned models (3B).} A global LightGBM, an LSTM and a temporal transformer are
+trained on all stocks together. Their inputs are past returns, the Garman--Klass intraday
+range \cite{garman1980}, volume, market volatility, VIX, size and days since the last filing;
+LightGBM sees them as daily, weekly and monthly summaries, the networks as 66-day sequences. Deep
+learning works here (Table~\ref{tab:vol}, Figure~\ref{fig:vol}): the LSTM beats pooled HAR by
+\LstmOne{}\%, \LstmFive{}\% and \LstmTwentyTwo{}\% in QLIKE (Diebold--Mariano $t$ of
+\LstmDMOne, \LstmDMFive{} and \LstmDMTwentyTwo).
+
+\paragraph{Information or model?} A post-hoc check, labelled as such, gives the linear HAR the
+Garman--Klass inputs. This alone improves HAR by \HarGKOne{}\%, \HarGKFive{}\% and
+\HarGKTwentyTwo{}\%. Against this stronger benchmark the LSTM keeps \LstmOverGKOne{}\%,
+\LstmOverGKFive{}\% and \LstmOverGKTwentyTwo{}\%: at one day most of the gain is information,
+while sequential networks keep a genuine edge at 22 days.
+
+\begin{table}[t]
+\centering\small
+\input{generated/tab_vol}
+\caption{Volatility forecasts: mean QLIKE (lower is better) by horizon, and Diebold--Mariano
+$t$ against pooled HAR (negative: better than HAR). GARCH(1,1) is from phase 3A on a slightly
+larger sample (before the stale-price filter); its mean is driven by a few failures.}
+\label{tab:vol}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_volatility}
+\caption{QLIKE improvement over pooled HAR by horizon. The hatched bar is a post-hoc linear HAR
+given the same intraday-range inputs as the learned models.}
+\label{fig:vol}
+\end{figure}
+
+\section{Results: volatility forecasts in the portfolio risk model (3C)}
+Does a better single-stock forecast make a better portfolio risk model? I scaled each stock's
+specific variance in the factor model by the ratio of its 22-day forecast to its past-year
+variance, with the LSTM (R1) and, as a control, with HAR (R2). Pre-registered expectation: the
+mean absolute calibration error $|\text{bias}-1|$ of optimized portfolios falls by at least
+30\%. It rose instead, from \CalErrRzero{} to \CalErrLstm{} with the LSTM (\CalErrHar{} with
+HAR), with unchanged Sharpe ratios (Figure~\ref{fig:cal}). In a diversified long-short book,
+common factor risk dominates specific risk, and the optimizer exploits month-to-month
+fluctuations of the forecasts. A pre-registered exact-equality check (R0 must reproduce 2C)
+also caught a reproducibility bug: iteration over a Python \texttt{set} of tickers, whose order
+changes with hash randomization, made the optimizer differ at the $10^{-5}$ level between runs.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.5\textwidth]{fig_calibration}
+\caption{Bias statistic (realized over ex-ante volatility) of the optimized portfolio of each
+signal, with three specific-risk models. 1 means perfectly calibrated.}
+\label{fig:cal}
+\end{figure}
+
+\section{Limitations}
+\label{sec:limits}
+\textbf{Survivorship.} Free data miss most firms that left the index before the download, and
+Yahoo erases a delisted firm's history almost immediately. I compared the decile long-shorts
+with the ``big'' legs of the corresponding French factors, built on the full CRSP universe
+with delisting returns. The differences are small and not significant except for value, where
+our version does \emph{worse} ($\FrenchBMdiff$ per year, $t=\FrenchBMt$), the opposite sign of
+what survivorship predicts. Construction differences (monthly vs.\ annual rebalancing, latest
+vs.\ lagged accounts) are too large for this comparison to isolate the bias. The low
+correlation of our profitability factor with French's (\FrenchProfCorr) also signals a
+definitional difference that should be resolved before relying on this signal.
+
+\textbf{Scope.} Results concern about 400 large caps, eight characteristics, one month horizon
+and one architecture per family. They do not say that machine learning cannot predict returns
+in broader universes with hundreds of characteristics \cite{gu2020}. Published anomalies also
+decay after publication \cite{mclean2016}, which may explain the absence of the Lazy Prices
+effect.
+
+\textbf{Text extraction.} Item 7 is found in 77\% of reports with a median length of 1,543 words:
+internal cross-references often cut the section early. The pre-registered rule was kept.
+
+\textbf{Costs.} A flat 20 bp ignores market impact and short-selling fees; for large caps it is
+conservative for turnover but optimistic for capacity.
+
+\section{Conclusion}
+With free data and strict point-in-time construction on the S\&P~500, the answer to the main
+question is that very little survives. Transaction costs remove what the models add,
+multiple testing removes what costs leave (best deflated Sharpe \BestDSRall{} over \NTrials{}
+trials), and survivorship cannot be fully measured but is not detectable in the long-short
+spreads we could compare. Machine learning is useful where the signal is strong and
+persistent, in volatility, but much of its gain comes from richer information, and a better
+volatility forecast does not translate into a better calibrated portfolio. Language-model
+features can be used without look-ahead if the model measures similarity rather than making
+judgments and if conclusions are restricted to post-publication data; here they added nothing.
+
+The pipeline, the pre-registrations, the registry and every number in this report are
+reproducible from the repository: all tables and figures are generated from stored results by
+\texttt{python -m qcs.report.build}.
+
+\begin{thebibliography}{99}\small\itemsep0em
+\bibitem{bailey2014} D.~H.~Bailey and M.~L\'opez de Prado (2014). The deflated Sharpe ratio:
+correcting for selection bias, backtest overfitting and non-normality. \emph{Journal of Portfolio
+Management} 40(5), 94--107.
+\bibitem{cohen2020} L.~Cohen, C.~Malloy and Q.~Nguyen (2020). Lazy prices. \emph{Journal of
+Finance} 75(3), 1371--1415.
+\bibitem{corsi2009} F.~Corsi (2009). A simple approximate long-memory model of realized
+volatility. \emph{Journal of Financial Econometrics} 7(2), 174--196.
+\bibitem{diebold1995} F.~X.~Diebold and R.~S.~Mariano (1995). Comparing predictive accuracy.
+\emph{Journal of Business \& Economic Statistics} 13(3), 253--263.
+\bibitem{duan1983} N.~Duan (1983). Smearing estimate: a nonparametric retransformation method.
+\emph{Journal of the American Statistical Association} 78(383), 605--610.
+\bibitem{fama1973} E.~F.~Fama and J.~D.~MacBeth (1973). Risk, return, and equilibrium: empirical
+tests. \emph{Journal of Political Economy} 81(3), 607--636.
+\bibitem{fama2015} E.~F.~Fama and K.~R.~French (2015). A five-factor asset pricing model.
+\emph{Journal of Financial Economics} 116(1), 1--22.
+\bibitem{garman1980} M.~B.~Garman and M.~J.~Klass (1980). On the estimation of security price
+volatilities from historical data. \emph{Journal of Business} 53(1), 67--78.
+\bibitem{glosten1993} L.~R.~Glosten, R.~Jagannathan and D.~E.~Runkle (1993). On the relation
+between the expected value and the volatility of the nominal excess return on stocks.
+\emph{Journal of Finance} 48(5), 1779--1801.
+\bibitem{grinold2000} R.~C.~Grinold and R.~N.~Kahn (2000). \emph{Active Portfolio Management},
+2nd ed. McGraw-Hill.
+\bibitem{gu2020} S.~Gu, B.~Kelly and D.~Xiu (2020). Empirical asset pricing via machine
+learning. \emph{Review of Financial Studies} 33(5), 2223--2273.
+\bibitem{harvey2016} C.~R.~Harvey, Y.~Liu and H.~Zhu (2016). \ldots and the cross-section of
+expected returns. \emph{Review of Financial Studies} 29(1), 5--68.
+\bibitem{lopezdeprado2018} M.~L\'opez de Prado (2018). \emph{Advances in Financial Machine
+Learning}. Wiley.
+\bibitem{mclean2016} R.~D.~McLean and J.~Pontiff (2016). Does academic research destroy stock
+return predictability? \emph{Journal of Finance} 71(1), 5--32.
+\bibitem{newey1987} W.~K.~Newey and K.~D.~West (1987). A simple, positive semi-definite,
+heteroskedasticity and autocorrelation consistent covariance matrix. \emph{Econometrica} 55(3),
+703--708.
+\bibitem{patton2011} A.~J.~Patton (2011). Volatility forecast comparison using imperfect
+volatility proxies. \emph{Journal of Econometrics} 160(1), 246--256.
+\bibitem{reimers2019} N.~Reimers and I.~Gurevych (2019). Sentence-BERT: sentence embeddings
+using Siamese BERT-networks. \emph{Proceedings of EMNLP-IJCNLP}, 3982--3992.
+\end{thebibliography}
+
+\appendix
+\section{Registered trials}
+{\scriptsize
+\input{generated/tab_trials}
+}
+
+\end{document}

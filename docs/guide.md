@@ -24,8 +24,9 @@ Sommaire
 18. [Phase 3C — la prévision de volatilité dans le portefeuille](#18-phase-3c--la-prévision-de-volatilité-dans-le-portefeuille)
 19. [Phase 4 — le deep learning sur les rendements](#19-phase-4--le-deep-learning-sur-les-rendements)
 20. [Phase 5 — le texte des rapports annuels (« Lazy Prices »)](#20-phase-5--le-texte-des-rapports-annuels--lazy-prices-)
-21. [Les commandes à connaître](#21-les-commandes-à-connaître)
-22. [Questions d'entretien que tu dois savoir traiter](#22-questions-dentretien-que-tu-dois-savoir-traiter)
+21. [Phase 6 — la rédaction : rapport, reproductibilité, dépôt public](#21-phase-6--la-rédaction--rapport-reproductibilité-dépôt-public)
+22. [Les commandes à connaître](#22-les-commandes-à-connaître)
+23. [Questions d'entretien que tu dois savoir traiter](#23-questions-dentretien-que-tu-dois-savoir-traiter)
 9. [Glossaire](#glossaire)
 
 ---
@@ -945,7 +946,38 @@ Données : 7 231 10-K téléchargés, 0 échec, 1 seul illisible. Item 1A trouv�
 
 ---
 
-## 21. Les commandes à connaître
+## 21. Phase 6 — la rédaction : rapport, reproductibilité, dépôt public
+
+Fichiers : `report/report.tex` (le rapport), `src/qcs/report/build.py` (figures et tableaux), `src/qcs/reproduce.py`, `.github/workflows/tests.yml`, `LICENSE`.
+
+### 21.1 Aucune nouvelle expérience
+La phase 6 ne lance aucun nouvel essai : le registre reste à 89. Si on testait de nouvelles variantes maintenant, en connaissant tous les résultats, ce serait du **snooping**. Le rapport ne fait que mettre en forme des résultats existants.
+
+### 21.2 Des chiffres jamais recopiés à la main
+Chaque nombre du rapport est une **macro LaTeX** (par exemple `\ProfSRnet`), écrite par `python -m qcs.report.build` à partir des fichiers de `results/`. Les tableaux et les figures sont générés de la même façon. Pourquoi ? Recopier 150 nombres à la main, c'est presque sûrement laisser une faute de frappe, et si un résultat change, tout le rapport se met à jour d'une commande. **LaTeX** est le langage de mise en page des articles scientifiques ; `tectonic` le compile en PDF.
+
+### 21.3 Une correction importante : le Sharpe dégonflé final
+Le Sharpe dégonflé (DSR) du registre a été calculé **au moment de chaque phase**, avec le nombre d'essais de l'époque : 16 pour la phase 2A. Mais un chercheur honnête doit compter **tous** les essais faits sur les mêmes données. Recalculé avec les 89 essais, le DSR de la rentabilité passe de **0,74 à 0,43** ; le meilleur de tous les essais vaut 0,48. C'est un recalcul à partir de statistiques déjà stockées (Sharpe, asymétrie, kurtosis), pas un nouveau backtest.
+
+**Analogie** : un élève qui a raté 88 lancers et réussi un seul panier n'est pas un bon tireur. Plus on tente de stratégies, plus le meilleur Sharpe doit être haut pour impressionner.
+
+### 21.4 Reproduire sans tricher sur le registre
+Relancer une phase réinscrirait ses essais au registre, et gonflerait artificiellement le nombre d'essais. `python -m qcs.reproduce` écrit donc dans un dossier à part (`results_repro/`), avec son propre registre (choisi par la variable d'environnement `QCS_RESULTS_DIR`), puis compare chaque fichier avec `results/`. Vérifié sur les phases 2A et 2B : les 10 fichiers sont **identiques au bit près**, ce qui veut dire qu'aucun aléa non contrôlé ne subsiste.
+
+### 21.5 L'intégration continue
+L'**intégration continue** (CI) est un robot de GitHub qui, à chaque `push`, installe le projet sur une machine neuve et lance le lint et les 146 tests rapides. Un badge vert montre à un recruteur que le code s'installe et passe ses tests ailleurs que sur ta machine. Les tests de réseaux (PyTorch) et ceux qui demandent les données restent en local.
+
+### 21.6 La licence
+Sans licence, un code publié sur GitHub n'est légalement réutilisable par personne. La **licence MIT** autorise tout usage à condition de garder la mention de l'auteur. Elle couvre le **code**, pas les données : chaque source garde ses conditions, et les données ne sont pas publiées.
+
+### 21.7 Ce que dit le rapport, en trois phrases
+1. Sur les rendements mensuels du S&P 500, les coûts effacent ce que les modèles ajoutent, et le nombre d'essais efface ce que les coûts laissent.
+2. Sur la volatilité, le machine learning marche, mais une bonne partie du gain vient de meilleures données (l'amplitude intrajournalière), et une meilleure prévision ne fait pas un meilleur modèle de risque.
+3. Un modèle de langage peut servir sans fuite s'il mesure une ressemblance plutôt que de juger, et si la conclusion porte sur la période postérieure à sa publication ; ici, il n'a rien apporté.
+
+---
+
+## 22. Les commandes à connaître
 
 Activer l'environnement (à faire à chaque nouveau terminal) :
 ```bash
@@ -1048,6 +1080,20 @@ python -m qcs.text.signals --stage lexical
 python -m qcs.text.signals --stage embed
 python -m qcs.text.run_text
 ```
+Rejouer une phase dans `results_repro/` et la comparer aux résultats officiels :
+```bash
+python -m qcs.reproduce --list
+```
+```bash
+python -m qcs.reproduce --only 2a 2b
+```
+Régénérer les figures et tableaux du rapport, puis le PDF :
+```bash
+python -m qcs.report.build
+```
+```bash
+cd report && tectonic report.tex
+```
 Comparer aux portefeuilles French « Big » :
 ```bash
 python -m qcs.backtest.compare_french
@@ -1059,7 +1105,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 
 ---
 
-## 22. Questions d'entretien que tu dois savoir traiter
+## 23. Questions d'entretien que tu dois savoir traiter
 
 1. **« Comment évitez-vous le look-ahead bias sur les fondamentaux ? »** On date chaque valeur par sa date de dépôt (`filed`) et non par sa fin de période, et on garde la première version publiée, pas la version révisée.
 2. **« Votre univers a-t-il un biais de survie ? »** Oui, en partie : composition historique du S&P 500, mais prix manquants pour certaines sociétés retirées. On le mesure par année dans `docs/biais.md` et on teste la sensibilité des résultats.
@@ -1093,6 +1139,9 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 30. **« Avez-vous utilisé des LLM ? Comment évitez-vous qu'ils connaissent le futur ? »** Un petit transformer de phrases sert seulement à mesurer si deux rapports annuels successifs se ressemblent, sans aucun jugement sur l'entreprise. Un témoin sans modèle (comptage de mots) l'accompagne, et la conclusion porte sur la période postérieure à la publication du modèle (août 2021), avec le hash des poids vérifié.
 31. **« Le texte des 10-K prédit-il les rendements ? »** Pas au-delà des 8 facteurs classiques sur le S&P 500 de 2013 à 2025 : coefficient Fama-MacBeth avec t = 0,9 (mots) et −0,5 (embeddings). Sur les 51 mois postérieurs au modèle, c'est inconclusif : la puissance ne permettait de détecter qu'un IC supérieur à ≈ 0,025.
 32. **« Qu'est-ce qu'une régression de Fama-MacBeth ? »** Une régression transversale par mois (rendements des actions sur leurs caractéristiques), puis la moyenne des coefficients dans le temps, avec un t robuste à l'autocorrélation. Elle mesure l'effet propre d'une variable, les autres étant données.
+33. **« Votre meilleure stratégie est-elle significative ? »** Non. La rentabilité opérationnelle a un Sharpe net de 0,64, mais son Sharpe dégonflé tombe à 0,43 quand on compte les 89 essais faits sur les mêmes données. Je publie ce chiffre plutôt que le 0,74 calculé avec 16 essais, au moment où le signal a été trouvé.
+34. **« Comment prouvez-vous que vos résultats sont reproductibles ? »** Une commande relance chaque phase dans un dossier séparé, avec son propre registre pour ne pas gonfler le nombre d'essais, et compare chaque fichier de sortie : les phases relancées sont identiques au bit près. Les chiffres du rapport sont générés depuis les résultats, jamais recopiés.
+35. **« Qu'est-ce qui ne marche pas dans votre projet ? »** Le biais de survie n'est pas quantifiable avec des données gratuites (il faudrait CRSP) ; la rentabilité, seul signal qui survit, a une définition qui diffère de celle de French (corrélation 0,37) ; l'extraction des sections des 10-K est imparfaite ; les coûts ignorent l'impact de marché.
 
 ---
 
@@ -1170,13 +1219,16 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **HAR** — Modèle de volatilité qui combine les volatilités passées sur 1 jour, 1 semaine et 1 mois.
 **Header HTTP** — Information jointe à une requête web.
 **IC (Information Coefficient)** — Corrélation de rang entre prédictions et rendements réalisés.
+**Intégration continue (CI)** — Robot qui installe le projet et lance les tests sur une machine neuve à chaque envoi de code.
 **Intervalle de confiance** — Plage de valeurs compatibles avec les données ; s'il contient 0, l'effet n'est pas établi.
 **Item 1A / Item 7** — Sections du 10-K : facteurs de risque, et analyse des résultats par la direction (MD&A).
 **JSON** — Format texte de données structurées.
 **Intervalle semi-ouvert [a, b)** — Contient a, exclut b. Deux intervalles consécutifs ne se chevauchent jamais.
+**LaTeX** — Langage de mise en page des articles scientifiques, compilé en PDF.
 **Lazy Prices** — Anomalie (Cohen, Malloy, Nguyen, 2020) : les entreprises qui modifient beaucoup leur rapport annuel ont ensuite de moins bons rendements.
 **Levier brut** — Somme des positions en valeur absolue rapportée au capital (2 pour un long-short ±1).
 **Levier (effet de)** — Une baisse du prix augmente la volatilité future plus qu'une hausse.
+**Licence MIT** — Licence libre qui autorise tout usage du code, en gardant la mention de l'auteur.
 **LSTM** — Réseau récurrent qui lit une séquence pas à pas en mettant à jour une mémoire interne.
 **Linter** — Outil qui analyse le code pour trouver erreurs et problèmes de style.
 **Long-short** — Acheter les meilleures actions et vendre à découvert les pires.
@@ -1203,6 +1255,7 @@ python -c "from qcs.data.sec_client import SecClient; c = SecClient.from_env(); 
 **Pousser (push)** — Envoyer ses commits vers le dépôt distant (GitHub).
 **QLIKE** — Fonction de perte pour évaluer les prévisions de volatilité, robuste au bruit.
 **Rate limiter** — Mécanisme qui plafonne le nombre de requêtes par unité de temps.
+**Reproductibilité bit à bit** — Une relance produit exactement les mêmes fichiers, sans le moindre écart numérique.
 **Retry** — Nouvelle tentative après un échec.
 **Pré-inscription** — Écrire ses attentes et son protocole avant de calculer les résultats.
 **Purge** — Écart laissé entre apprentissage et validation pour qu'aucune cible ne recoupe une feature.
