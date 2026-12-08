@@ -866,3 +866,14 @@ Corrélations de rang : T1-T2 0,22 ; avec les 8 signaux, |ρ| ≤ 0,08 (T1) et �
 **Limites restantes (écrites dans le rapport)** : biais de survie non quantifiable sans CRSP ; définition de la rentabilité différente de celle de French (corrélation 0,37) ; extraction imparfaite de l'Item 7 ; coûts sans impact de marché.
 
 **Prochaine étape** : relecture du rapport par Valentin ; puis, avec son accord, passage du dépôt en public (critère de fin du cadrage).
+
+## 2026-12-08 — Clôture du projet
+
+- Relecture du rapport : trois inexactitudes corrigées (biais des portefeuilles optimisés 0,99 à 1,52 et non l'annexe sur les déciles ; attente ratée du momentum ; comparaison French en 30/30). Figures PDF générées sans date de création (génération reproductible).
+- Intégration continue verte sur GitHub (≈ 50 s : lint + 146 tests rapides).
+- Historique complet vérifié avant publication : aucun secret, aucun fichier `.env`, aucune donnée brute. L'adresse e-mail de l'auteur apparaît dans les commits (choix assumé).
+- **Dépôt rendu public** (2026-12-08), avec description, mots-clés et badges.
+
+**Tous les critères de fin du cadrage sont remplis** : phases 1 à 6 terminées, rapport relu, dépôt public.
+
+**Pistes ouvertes** (hors cadrage) : approfondir « information ou modèle » en volatilité sur d'autres univers ; aligner la définition de la rentabilité sur celle de French ; relancer les phases 2C à 5 avec `qcs.reproduce` pour vérifier leur reproductibilité.

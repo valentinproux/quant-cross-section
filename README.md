@@ -1,5 +1,9 @@
 # What survives? Cross-sectional returns, volatility & portfolio construction — free data only
 
+[![tests](https://github.com/valentinproux/quant-cross-section/actions/workflows/tests.yml/badge.svg)](https://github.com/valentinproux/quant-cross-section/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
+
 A point-in-time research pipeline on S&P 500 constituents (2010 → 2025), built exclusively on
 free data (SEC EDGAR, Yahoo Finance, Kenneth French Data Library). Every experiment was
 pre-registered in the research log before its results were computed, and all 89 strategy
