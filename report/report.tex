@@ -145,8 +145,8 @@ benchmarks are forecasts, not strategies, and are evaluated with forecast losses
 \section{Results: cross-sectional returns}
 
 \subsection{Single signals (2A, 2011--2025)}
-Table~\ref{tab:single} reports the eight signals. Value, size, momentum and low volatility
-are flat or negative over the period, as pre-registered; reversal has a positive IC but a
+Table~\ref{tab:single} reports the eight signals. Value, size and low volatility are flat or negative over the period, as pre-registered;
+momentum, expected to be weakly positive, is flat; reversal has a positive IC but a
 turnover of 3.6 per month, which costs wipe out. Only operating profitability is positive
 and significant on IC ($t=\ProfICt$) and alpha (\ProfAlpha{} per year, $t=\ProfAlphat$), with
 a net Sharpe of \ProfSRnet{}. Its DSR was \ProfDSR{} with the 16 trials of phase 2A and is
@@ -238,8 +238,9 @@ $\to$ \OptTurnRev{} per month) and raises the net Sharpe by \OptGain{} on averag
 (\OptImproved{} signals improved), but mostly from negative to about zero: it stops destroying
 value rather than creating it. On profitability it slightly hurts (\DecProfSR{} $\to$
 \OptProfSR). The factor risk model underestimates the realized risk of optimized portfolios
-(bias statistic, realized over predicted volatility, up to \BiasMax{}): the optimizer loads
-on exactly the directions where the model is too optimistic.
+(bias statistic, realized over predicted volatility, from \BiasMin{} to \BiasMax{} across the
+eleven signals), plausibly because the optimizer loads on the directions where the model is
+too optimistic.
 
 \begin{figure}[t]
 \centering
@@ -339,8 +340,7 @@ signal, with three specific-risk models. 1 means perfectly calibrated.}
 \section{Limitations}
 \label{sec:limits}
 \textbf{Survivorship.} Free data miss most firms that left the index before the download, and
-Yahoo erases a delisted firm's history almost immediately. I compared the decile long-shorts
-with the ``big'' legs of the corresponding French factors, built on the full CRSP universe
+Yahoo erases a delisted firm's history almost immediately. I compared value-weighted 30/30 long-shorts with the ``big'' legs of the corresponding French factors, built on the full CRSP universe
 with delisting returns. The differences are small and not significant except for value, where
 our version does \emph{worse} ($\FrenchBMdiff$ per year, $t=\FrenchBMt$), the opposite sign of
 what survivorship predicts. Construction differences (monthly vs.\ annual rebalancing, latest

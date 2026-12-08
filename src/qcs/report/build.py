@@ -88,7 +88,7 @@ def macro_name(key: str) -> str:
 
 
 def save(fig, name: str) -> None:
-    fig.savefig(FIG_PDF / f"{name}.pdf", bbox_inches="tight")
+    fig.savefig(FIG_PDF / f"{name}.pdf", bbox_inches="tight", metadata={"CreationDate": None})
     fig.savefig(FIG_PNG / f"{name}.png", bbox_inches="tight", dpi=160)
     plt.close(fig)
 
@@ -424,9 +424,9 @@ def macros(r: dict) -> str:
                          ["traded_mean"].item())  # fmt: skip
     m["DecTurnRev"] = fmt(turn[list(dec.index).index("reversal_1m")])
     m["OptTurnRev"] = fmt(opt.loc["reversal_1m", "traded_mean"])
-    cal = r["cal"]
-    m["BiasMin"] = fmt(cal["bias_factor"].min())
-    m["BiasMax"] = fmt(cal["bias_factor"].max())
+    # Biais des portefeuilles optimisés (R0 = modèle factoriel de 2C), pas l'annexe déciles.
+    r0 = r["vc"][r["vc"]["variant"] == "R0"]["bias"]
+    m["BiasMin"], m["BiasMax"] = fmt(r0.min()), fmt(r0.max())
     # 3A
     s = r["va_sum"]
     m["LongMemD"] = fmt(s.loc["d_long_memory", "median_stocks"])
